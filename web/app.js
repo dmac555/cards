@@ -3,6 +3,10 @@
 const $ = (id) => document.getElementById(id);
 const apiUrl = String(window.CARD_API_URL || '').replace(/\/+$/, '');
 const sessionCards = { David: [], Ezra: [], Elijah: [] };
+let cameraStream = null;
+let cameraRequest = 0;
+let photoBlob = null;
+let previewUrl = '';
 const state = {
   owner: 'David',
   cards: [],
@@ -59,9 +63,12 @@ function setBusy(value) {
   $('save-card').disabled = value;
   $('close-dialog').disabled = value;
   $('cancel-dialog').disabled = value;
-  $('identify').disabled = value || !state.identify || !$('photo').files.length;
+  $('identify').disabled = value || !state.identify || !photoBlob;
+  $('open-camera').disabled = value;
+  $('capture-photo').disabled = value || !cameraStream;
+  $('close-camera').disabled = value;
   $('market-button').disabled = value || !state.pricing;
-  document.querySelectorAll('#cards button').forEach((button) => {
+  document.querySelectorAll('.card-grid button').forEach((button) => {
     const action = button.dataset.action;
     button.disabled = value || (action === 'asking' && !state.pricing) || (action === 'sold' && !state.sales);
   });
@@ -108,7 +115,10 @@ function renderCards() {
   $('empty').hidden = cards.length > 0;
   $('empty-title').textContent = query ? 'No cards match that search.' : 'A little room for a first.';
   $('empty-description').textContent = query ? 'Try another player, set, or card number.' : 'Use Add a card to get started.';
-  $('cards').innerHTML = cards.map((card) => {
+  const pinnedCards = state.cards.filter((card) => card.pinned);
+  $('favorites-count').textContent = pinnedCards.length;
+  $('favorites-empty').hidden = pinnedCards.length > 0;
+  function cardMarkup(card) {
     const id = escapeHtml(card.id);
     const initials = String(card.player || '').split(/\s+/).map((part) => part[0] || '').join('').slice(0, 2);
     const result = state.results[card.id] || {};
@@ -121,7 +131,7 @@ function renderCards() {
         <div class="cover-name">${escapeHtml(card.player)}<small>${escapeHtml(card.setName || 'Card set')} ${card.cardNumber ? `· #${escapeHtml(card.cardNumber)}` : ''}</small></div><span class="cover-star">✦</span>
       </div>
       <div class="card-content">
-        <div class="card-title-row"><h3>${escapeHtml(title(card))}</h3><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div>
+        <div class="card-title-row"><h3>${escapeHtml(title(card))}</h3><div class="title-actions"><button class="pin-button" data-action="pin" data-id="${id}" aria-pressed="${Boolean(card.pinned)}" aria-label="${card.pinned ? 'Unpin' : 'Pin'} ${escapeHtml(title(card))}">${card.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div></div>
         <p class="card-meta">${escapeHtml([card.parallel, card.grade].filter(Boolean).join(' · ') || 'Details not added')}</p>
         ${historyMarkup(card.priceHistory, 'ASKING-PRICE SNAPSHOTS', 'averageAsk')}
         ${historyMarkup(card.soldHistory, 'CONFIRMED EBAY SOLD-PRICE SNAPSHOTS', 'averageSold')}
@@ -134,7 +144,9 @@ function renderCards() {
         </div>
       </div>
     </article>`;
-  }).join('');
+  }
+  $('cards').innerHTML = cards.map(cardMarkup).join('');
+  $('favorites-cards').innerHTML = pinnedCards.map(cardMarkup).join('');
   setBusy(state.busy);
 }
 
@@ -161,6 +173,7 @@ async function loadCards() {
 }
 
 function openCard(card) {
+  clearPhoto();
   state.editing = card || null;
   $('card-form').reset();
   $('photo').value = '';
@@ -170,6 +183,68 @@ function openCard(card) {
   if (card) fields.forEach((field) => { $('card-form').elements[field].value = card[field] || ''; });
   $('identify').disabled = true;
   $('card-dialog').showModal();
+}
+
+function stopCamera() {
+  cameraRequest += 1;
+  if (cameraStream) cameraStream.getTracks().forEach((track) => track.stop());
+  cameraStream = null;
+  $('camera-video').srcObject = null;
+  $('camera-panel').hidden = true;
+  $('capture-photo').disabled = true;
+  $('open-camera').disabled = state.busy;
+}
+
+function clearPhoto() {
+  stopCamera();
+  photoBlob = null;
+  $('photo').value = '';
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = '';
+  $('photo-preview').removeAttribute('src');
+  $('photo-preview').hidden = true;
+  $('identify').disabled = true;
+}
+
+function setPhoto(blob, label) {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  photoBlob = blob;
+  previewUrl = URL.createObjectURL(blob);
+  $('photo-preview').src = previewUrl;
+  $('photo-preview').hidden = false;
+  $('photo-name').textContent = label;
+  $('identify').disabled = state.busy || !state.identify;
+}
+
+async function openCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    $('dialog-message').textContent = 'Camera access is not available here. Open the HTTPS website in a supported browser or choose a photo.';
+    return;
+  }
+  stopCamera();
+  const requestId = cameraRequest;
+  $('camera-panel').hidden = false;
+  $('open-camera').disabled = true;
+  $('dialog-message').textContent = 'Waiting for camera permission…';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    if (requestId !== cameraRequest || !$('card-dialog').open) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    cameraStream = stream;
+    $('camera-video').srcObject = stream;
+    await $('camera-video').play();
+    if (requestId !== cameraRequest || !$('card-dialog').open) return;
+    $('capture-photo').disabled = state.busy;
+    $('dialog-message').textContent = '';
+  } catch (error) {
+    if (requestId !== cameraRequest) return;
+    stopCamera();
+    $('dialog-message').textContent = `Unable to open the camera: ${error.message || 'permission was denied'}. You can choose a photo instead.`;
+  } finally {
+    if (requestId === cameraRequest) $('open-camera').disabled = state.busy;
+  }
 }
 
 async function storeCard(card) {
@@ -225,8 +300,12 @@ $('new-card').addEventListener('click', () => openCard(null));
 $('filter').addEventListener('input', renderCards);
 $('close-dialog').addEventListener('click', () => $('card-dialog').close());
 $('cancel-dialog').addEventListener('click', () => $('card-dialog').close());
+$('card-dialog').addEventListener('close', clearPhoto);
 $('card-dialog').addEventListener('cancel', (event) => {
   if (state.busy) event.preventDefault();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopCamera();
 });
 $('owner').addEventListener('change', () => perform(async () => {
   state.owner = $('owner').value;
@@ -235,12 +314,34 @@ $('owner').addEventListener('change', () => perform(async () => {
   await loadCards();
 }));
 $('photo').addEventListener('change', () => {
-  $('photo-name').textContent = $('photo').files[0]?.name || 'Add a card photo';
-  $('identify').disabled = !state.identify || !$('photo').files.length;
+  const file = $('photo').files[0];
+  if (!file) return;
+  stopCamera();
+  setPhoto(file, file.name);
 });
+$('open-camera').addEventListener('click', openCamera);
+$('close-camera').addEventListener('click', stopCamera);
+$('capture-photo').addEventListener('click', () => perform(async () => {
+  const video = $('camera-video');
+  if (!cameraStream || !video.videoWidth || !video.videoHeight) throw new Error('The camera is not ready yet. Please try again.');
+  const canvas = document.createElement('canvas');
+  const scale = Math.min(1, 2048 / Math.max(video.videoWidth, video.videoHeight));
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not capture a photo on this device.');
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  if (!blob) throw new Error('Could not capture a photo. Please try again.');
+  $('photo').value = '';
+  stopCamera();
+  setPhoto(blob, 'Temporary camera photo');
+  $('dialog-message').textContent = 'Photo captured for this session. It has not been sent or saved.';
+}));
 $('identify').addEventListener('click', () => perform(async () => {
   const form = new FormData();
-  form.append('photo', $('photo').files[0]);
+  if (!photoBlob) throw new Error('Take or choose a photo first.');
+  form.append('photo', photoBlob, photoBlob.name || 'card.jpg');
   const data = await request('/api/identify', { method: 'POST', body: form });
   if (!data.suggestion || typeof data.suggestion !== 'object') throw new Error('No card suggestion was returned.');
   fields.filter((field) => field !== 'notes').forEach((field) => {
@@ -260,7 +361,8 @@ $('card-form').addEventListener('submit', (event) => {
     $('card-dialog').close();
   });
 });
-$('cards').addEventListener('click', (event) => {
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('.card-grid')) return;
   const button = event.target.closest('button[data-action]');
   if (!button || state.busy) return;
   const card = state.cards.find((item) => String(item.id) === button.dataset.id);
@@ -268,7 +370,9 @@ $('cards').addEventListener('click', (event) => {
   if (button.dataset.action === 'edit') return openCard(card);
   if (button.dataset.action === 'remove' && !confirm(`Remove ${title(card)}?`)) return;
   perform(async () => {
-    if (button.dataset.action === 'remove') {
+    if (button.dataset.action === 'pin') {
+      await storeCard({ ...card, pinned: !card.pinned });
+    } else if (button.dataset.action === 'remove') {
       if (state.shared) await request(`/api/cards/${encodeURIComponent(card.id)}?owner=${encodeURIComponent(state.owner)}`, { method: 'DELETE' });
       state.cards = state.cards.filter((item) => item.id !== card.id);
       if (!state.shared) sessionCards[state.owner] = state.cards;

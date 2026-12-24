@@ -11,6 +11,7 @@ export function validateCard(body) {
   if (!SPORTS.includes(body.sport)) throw new InputError('Sport must be Baseball or Basketball.');
   const player = clean(body.player, 120);
   if (!player) throw new InputError('Player name is required.');
+  if (body.pinned != null && typeof body.pinned !== 'boolean') throw new InputError('Favorite must be true or false.');
 
   return {
     owner: body.owner,
@@ -22,6 +23,7 @@ export function validateCard(body) {
     parallel: clean(body.parallel, 80),
     grade: clean(body.grade, 40),
     notes: clean(body.notes, 500),
+    pinned: body.pinned ?? false,
     price_history: validateHistory(body.priceHistory, 'averageAsk', 'listingCount'),
     sold_history: validateHistory(body.soldHistory, 'averageSold', 'saleCount'),
   };
@@ -39,6 +41,7 @@ export function toCard(row) {
     parallel: row.parallel,
     grade: row.grade,
     notes: row.notes,
+    pinned: row.pinned ?? false,
     priceHistory: row.price_history || [],
     soldHistory: row.sold_history || [],
   };

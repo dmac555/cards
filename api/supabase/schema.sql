@@ -11,6 +11,7 @@ create table public.cards (
   parallel text not null default '',
   grade text not null default '',
   notes text not null default '',
+  pinned boolean not null default false,
   price_history jsonb not null default '[]'::jsonb,
   sold_history jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now()

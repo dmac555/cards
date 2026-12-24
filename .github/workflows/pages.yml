@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test api/test/domain.test.js
+      - run: node --test api/test/domain.test.js test/web.test.cjs
       - run: node --check web/app.js
       - run: node --check api/src/server.js
       - uses: actions/upload-pages-artifact@v3

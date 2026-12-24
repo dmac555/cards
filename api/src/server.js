@@ -138,7 +138,7 @@ app.post('/api/identify', (request, response, next) => {
 }, async (request, response, next) => {
   if (!request.file) return response.status(400).json({ error: 'Choose a card photo first.' });
   try {
-    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
     const upstream = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },

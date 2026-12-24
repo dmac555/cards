@@ -29,6 +29,9 @@ test('validates and maps the supported collector and sports fields', () => {
     player: '  Sue Bird ',
     setName: 'Prizm',
     pinned: true,
+    manualValueCents: 1025,
+    photo: 'data:image/jpeg;base64,cGhvdG8=',
+    backPhoto: 'data:image/jpeg;base64,YmFjaw==',
     priceHistory: [],
     soldHistory: [{
       checkedAt: '2026-01-02T03:04:05.000Z',
@@ -43,12 +46,18 @@ test('validates and maps the supported collector and sports fields', () => {
   assert.equal(toCard({ ...saved, id: 'card-id' }).pinned, true);
   assert.equal(toCard({ ...saved, id: 'card-id' }).setName, 'Prizm');
   assert.equal(toCard({ ...saved, id: 'card-id' }).soldHistory[0].averageSold, 14.5);
+  assert.equal(toCard({ ...saved, id: 'card-id', version: 3 }).manualValueCents, 1025);
+  assert.equal(toCard({ ...saved, id: 'card-id', version: 3 }).hasBackPhoto, true);
+  assert.equal(toCard({ ...saved, id: 'card-id', version: 3 }).version, 3);
 });
 
 test('rejects unknown collectors, unsupported sports, and malformed price history', () => {
   assert.throws(() => validateCard({ owner: 'Someone', sport: 'Baseball', player: 'Player' }));
   assert.throws(() => validateCard({ owner: 'David', sport: 'Hockey', player: 'Player' }));
   assert.throws(() => validateCard({ owner: 'David', sport: 'Baseball', player: 'Player', pinned: 'yes' }));
+  assert.throws(() => validateCard({ owner: 'David', sport: 'Baseball', player: 'Player', manualValueCents: -1 }));
+  assert.throws(() => validateCard({ owner: 'David', sport: 'Baseball', player: 'Player', manualValueCents: 1.5 }));
+  assert.throws(() => validateCard({ owner: 'David', sport: 'Baseball', player: 'Player', backPhoto: 'https://example.com/image.jpg' }));
   assert.throws(() => validateCard({
     owner: 'David',
     sport: 'Baseball',

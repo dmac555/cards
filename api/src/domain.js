@@ -48,6 +48,10 @@ export function validateCard(body) {
   const player = clean(body.player, 120);
   if (!player) throw new InputError('Player name is required.');
   if (body.pinned != null && typeof body.pinned !== 'boolean') throw new InputError('Favorite must be true or false.');
+  if (body.manualValueCents != null && (!Number.isSafeInteger(body.manualValueCents)
+    || body.manualValueCents < 0 || body.manualValueCents > 100000000000)) {
+    throw new InputError('Manual value must be a non-negative amount in cents.');
+  }
 
   return {
     owner: body.owner,
@@ -60,6 +64,9 @@ export function validateCard(body) {
     grade: clean(body.grade, 40),
     notes: clean(body.notes, 500),
     pinned: body.pinned ?? false,
+    ...(body.photo === undefined ? {} : { photo: validatePhoto(body.photo) }),
+    ...(body.backPhoto === undefined ? {} : { back_photo: validatePhoto(body.backPhoto) }),
+    manual_value_cents: body.manualValueCents ?? null,
     price_history: validateHistory(body.priceHistory, 'averageAsk', 'listingCount'),
     sold_history: validateHistory(body.soldHistory, 'averageSold', 'saleCount'),
   };
@@ -78,9 +85,22 @@ export function toCard(row) {
     grade: row.grade,
     notes: row.notes,
     pinned: row.pinned ?? false,
+    hasPhoto: row.has_photo ?? Boolean(row.photo),
+    hasBackPhoto: row.has_back_photo ?? Boolean(row.back_photo),
+    manualValueCents: row.manual_value_cents ?? null,
+    version: row.version,
     priceHistory: row.price_history || [],
     soldHistory: row.sold_history || [],
   };
+}
+
+function validatePhoto(value) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string' || value.length > 1000000
+    || !/^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(value)) {
+    throw new InputError('Card photos must be JPEG images smaller than 1 MB.');
+  }
+  return value;
 }
 
 export function averageAskingPrice(listings) {

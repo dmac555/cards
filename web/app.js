@@ -4,11 +4,12 @@ const $ = (id) => document.getElementById(id);
 const apiUrl = String(window.CARD_API_URL || '').replace(/\/+$/, '');
 let cameraStream = null;
 let cameraRequest = 0;
-let photoBlob = null;
-let previewUrl = '';
+const photos = { front: { blob: null, url: '' }, back: { blob: null, url: '' } };
+const owners = ['David', 'Ezra', 'Elijah'];
 const state = {
   owner: 'David',
   cards: [],
+  valueHistory: [],
   shared: false,
   ready: false,
   busy: false,
@@ -41,12 +42,13 @@ function setBusy(value) {
   $('save-card').disabled = value;
   $('close-dialog').disabled = value;
   $('cancel-dialog').disabled = value;
-  $('identify').disabled = value || !state.identify || !photoBlob;
+  $('identify').disabled = value || !state.identify || !photos.front.blob;
   $('open-camera').disabled = value;
   $('capture-photo').disabled = value || !cameraStream;
   $('close-camera').disabled = value;
+  $('import-cards').disabled = value || !state.ready;
   document.querySelectorAll('.card-grid button').forEach((button) => {
-    button.disabled = value;
+    button.disabled = value || !state.ready;
   });
 }
 
@@ -75,6 +77,61 @@ function ebaySearchUrl(card) {
   return url.href;
 }
 
+function savedPhoto(card, side = 'front') {
+  if (!(side === 'front' ? card.hasPhoto : card.hasBackPhoto)) return '';
+  return `${apiUrl}/api/cards/${encodeURIComponent(card.id)}/photo/${side}?version=${encodeURIComponent(card.version)}`;
+}
+
+function formatValue(cents) {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+}
+
+function totalValue(cards) {
+  const total = cards.reduce((sum, card) => sum + (card.manualValueCents ?? 0), 0);
+  if (!Number.isSafeInteger(total)) throw new Error('The portfolio total is too large to save.');
+  return total;
+}
+
+function parseManualValue(value) {
+  if (!value) return null;
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match) throw new Error('Enter a non-negative value with no more than two decimal places.');
+  const cents = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+  if (!Number.isSafeInteger(cents) || cents > 100000000000) throw new Error('Enter a value no greater than $1,000,000,000.');
+  return cents;
+}
+
+function renderValue() {
+  const history = state.valueHistory;
+  $('value-total').textContent = formatValue(totalValue(state.cards));
+  $('value-note').textContent = 'Your estimates in USD, not live market prices. Cards without a value are excluded.';
+  $('value-history-details').hidden = history.length === 0;
+  $('value-chart').innerHTML = '';
+  $('value-history-list').innerHTML = '';
+  if (history.length === 0) {
+    $('value-history-note').textContent = 'History begins when you enter a value.';
+    return;
+  }
+  const dates = history.map((point) => Date.parse(point.at));
+  const values = history.map((point) => point.cents);
+  const firstTime = dates.reduce((min, date) => Math.min(min, date));
+  const timeRange = dates.reduce((max, date) => Math.max(max, date)) - firstTime;
+  const min = values.reduce((lowest, value) => Math.min(lowest, value));
+  const max = values.reduce((highest, value) => Math.max(highest, value));
+  const points = history.map((point, index) => {
+    const x = timeRange ? 5 + 590 * (dates[index] - firstTime) / timeRange
+      : history.length === 1 ? 300 : 5 + 590 * index / (history.length - 1);
+    const y = max === min ? 55 : 105 - 100 * (point.cents - min) / (max - min);
+    return { x: x.toFixed(2), y: y.toFixed(2) };
+  });
+  $('value-chart').innerHTML = `<svg viewBox="0 0 600 110" preserveAspectRatio="none"><polyline points="${points.map((point) => `${point.x},${point.y}`).join(' ')}"></polyline>${points.map((point) => `<circle cx="${point.x}" cy="${point.y}" r="3"></circle>`).join('')}</svg>`;
+  const change = values[values.length - 1] - values[0];
+  const signedChange = `${change > 0 ? '+' : change < 0 ? '-' : ''}${formatValue(Math.abs(change))}`;
+  $('value-history-note').textContent = `${signedChange} since first entry · Range: ${formatValue(min)} to ${formatValue(max)} · ${new Date(dates[0]).toLocaleString()} to ${new Date(dates[dates.length - 1]).toLocaleString()}. Changes include cards added or removed.`;
+  $('value-history-list').innerHTML = [...history].reverse().map((point) =>
+    `<li>${escapeHtml(new Date(point.at).toLocaleString())}: ${escapeHtml(formatValue(point.cents))}</li>`).join('');
+}
+
 function renderCards() {
   const query = $('filter').value.trim().toLowerCase();
   const cards = state.cards.filter((card) =>
@@ -91,15 +148,18 @@ function renderCards() {
   function cardMarkup(card) {
     const id = escapeHtml(card.id);
     const initials = String(card.player || '').split(/\s+/).map((part) => part[0] || '').join('').slice(0, 2);
+    const photo = savedPhoto(card);
     return `<article class="collection-card">
-      <div class="card-cover ${card.sport === 'Basketball' ? 'basketball' : ''}">
+      <button type="button" class="card-cover ${card.sport === 'Basketball' ? 'basketball' : ''}" data-action="edit" data-id="${id}" aria-label="View details for ${escapeHtml(title(card))}">
+        ${photo ? `<img class="card-photo" src="${escapeHtml(photo)}" alt="">` : `
         <span class="sport-tag">${escapeHtml(card.sport)}</span><span class="cover-year">${escapeHtml(card.year || '—')}</span>
-        <div class="cover-initials">${escapeHtml(initials || 'CC')}</div>
-        <div class="cover-name">${escapeHtml(card.player)}<small>${escapeHtml(card.setName || 'Card set')} ${card.cardNumber ? `· #${escapeHtml(card.cardNumber)}` : ''}</small></div><span class="cover-star">✦</span>
-      </div>
+        <span class="cover-initials">${escapeHtml(initials || 'CC')}</span>
+        <span class="cover-name">${escapeHtml(card.player)}<small>${escapeHtml(card.setName || 'Card set')} ${card.cardNumber ? `· #${escapeHtml(card.cardNumber)}` : ''}</small></span>`}
+      </button>
       <div class="card-content">
         <div class="card-title-row"><h3>${escapeHtml(title(card))}</h3><div class="title-actions"><button class="pin-button" data-action="pin" data-id="${id}" aria-pressed="${Boolean(card.pinned)}" aria-label="${card.pinned ? 'Unpin' : 'Pin'} ${escapeHtml(title(card))}">${card.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div></div>
-        <p class="card-meta">${escapeHtml([card.parallel, card.grade].filter(Boolean).join(' · ') || 'Details not added')}</p>
+        ${[card.parallel, card.grade].some(Boolean) ? `<p class="card-meta">${escapeHtml([card.parallel, card.grade].filter(Boolean).join(' · '))}</p>` : ''}
+        ${card.manualValueCents == null ? '' : `<p class="card-meta">Your value: ${escapeHtml(formatValue(card.manualValueCents))}</p>`}
         <div class="card-actions">
           <a class="ebay-search-link" href="${escapeHtml(ebaySearchUrl(card))}" target="_blank" rel="noopener noreferrer">Find on eBay ↗</a>
           <button class="remove-button" data-action="remove" data-id="${id}">Remove</button>
@@ -109,65 +169,61 @@ function renderCards() {
   }
   $('cards').innerHTML = cards.map(cardMarkup).join('');
   $('favorites-cards').innerHTML = pinnedCards.map(cardMarkup).join('');
+  renderValue();
   setBusy(state.busy);
 }
 
-function showStorageStatus() {
-  $('connection').innerHTML = !state.ready ? '<i></i>Storage unavailable' : state.shared ? '<i></i>Shared collection' : '<i></i>Saved on this device';
-  $('connection').classList.toggle('online', state.shared);
-  $('storage-note').textContent = !state.ready
-    ? 'Cards could not be loaded. Saving is disabled until the storage problem is resolved.'
-    : state.shared
-      ? 'Shared collections are on. Without sign-in, anyone who can reach the API can read or change all collections.'
-      : 'Cards and favorites are saved in this browser on this device. They do not sync to other devices and can be lost if browser data is cleared.';
-  $('photo-hint').hidden = state.identify;
-}
-
-function localKey(owner) {
+function legacyLocalKey(owner) {
   return `card-cabinet.cards.v1.${owner}`;
 }
 
-function readLocalCards(owner) {
+function localKey(owner) {
+  return `card-cabinet.collection.v2.${owner}`;
+}
+
+function readLocalCollection(owner) {
   let saved;
+  let legacy = false;
   try {
     saved = localStorage.getItem(localKey(owner));
+    if (saved === null) {
+      saved = localStorage.getItem(legacyLocalKey(owner));
+      legacy = saved !== null;
+    }
   } catch {
     throw new Error('Could not access saved cards in this browser. Check your browser storage settings.');
   }
-  if (saved === null) return [];
-  let cards;
+  if (saved === null) return { cards: [], valueHistory: [] };
+  let data;
   try {
-    cards = JSON.parse(saved);
+    data = JSON.parse(saved);
   } catch {
     throw new Error('Saved cards could not be read. They have not been overwritten.');
   }
+  const cards = legacy ? data : data?.cards;
+  const valueHistory = legacy ? [] : data?.valueHistory;
   if (!Array.isArray(cards) || cards.some((card) => !card || typeof card !== 'object'
-    || card.owner !== owner || typeof card.id !== 'string' || typeof card.player !== 'string')) {
+    || card.owner !== owner || typeof card.id !== 'string' || typeof card.player !== 'string'
+    || (card.manualValueCents != null && (!Number.isSafeInteger(card.manualValueCents) || card.manualValueCents < 0)))
+    || !Array.isArray(valueHistory) || valueHistory.some((point) => !point
+      || typeof point.at !== 'string' || !Number.isFinite(Date.parse(point.at))
+      || !Number.isSafeInteger(point.cents) || point.cents < 0)) {
     throw new Error('Saved cards have an invalid format. They have not been overwritten.');
   }
-  return cards;
-}
-
-function writeLocalCards(owner, cards) {
-  try {
-    localStorage.setItem(localKey(owner), JSON.stringify(cards));
-  } catch {
-    throw new Error('Could not save cards in this browser. Check available storage and browser settings.');
-  }
+  totalValue(cards);
+  return { cards, valueHistory };
 }
 
 async function loadCards(owner = state.owner) {
-  let cards;
-  if (state.shared) {
-    const data = await request(`/api/cards?owner=${encodeURIComponent(owner)}`);
-    if (!Array.isArray(data.cards)) throw new Error('The online service returned an invalid collection.');
-    cards = data.cards;
-  } else {
-    cards = readLocalCards(owner);
-  }
+  const data = await request(`/api/cards?owner=${encodeURIComponent(owner)}`);
+  if (!Array.isArray(data.cards) || !Array.isArray(data.valueHistory)) throw new Error('The online service returned an invalid collection.');
+  const changed = !state.ready || owner !== state.owner
+    || JSON.stringify(data.cards) !== JSON.stringify(state.cards)
+    || JSON.stringify(data.valueHistory) !== JSON.stringify(state.valueHistory);
   state.owner = owner;
-  state.cards = cards;
-  renderCards();
+  state.cards = data.cards;
+  state.valueHistory = data.valueHistory;
+  if (changed) renderCards();
 }
 
 function openCard(card) {
@@ -177,8 +233,23 @@ function openCard(card) {
   $('photo').value = '';
   $('photo-name').textContent = 'Add a card photo';
   $('dialog-message').textContent = '';
-  $('dialog-title').textContent = card ? 'Edit card' : 'New card';
-  if (card) fields.forEach((field) => { $('card-form').elements[field].value = card[field] || ''; });
+  $('dialog-title').textContent = card ? 'Card details' : 'New card';
+  $('card-form').elements.collector.value = card?.owner || state.owner;
+  $('photo-side').value = 'front';
+  if (card) {
+    fields.forEach((field) => { $('card-form').elements[field].value = card[field] || ''; });
+    if (card.manualValueCents != null) $('card-form').elements.manualValue.value = (card.manualValueCents / 100).toFixed(2);
+    const photo = savedPhoto(card);
+    if (photo) {
+      $('photo-preview').src = photo;
+      $('photo-preview').hidden = false;
+    }
+    const backPhoto = savedPhoto(card, 'back');
+    if (backPhoto) {
+      $('back-photo-preview').src = backPhoto;
+      $('back-photo-preview').hidden = false;
+    }
+  }
   $('identify').disabled = true;
   $('card-dialog').showModal();
 }
@@ -195,23 +266,48 @@ function stopCamera() {
 
 function clearPhoto() {
   stopCamera();
-  photoBlob = null;
   $('photo').value = '';
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  previewUrl = '';
-  $('photo-preview').removeAttribute('src');
-  $('photo-preview').hidden = true;
+  for (const side of ['front', 'back']) {
+    if (photos[side].url) URL.revokeObjectURL(photos[side].url);
+    photos[side] = { blob: null, url: '' };
+    const preview = $(side === 'front' ? 'photo-preview' : 'back-photo-preview');
+    preview.removeAttribute('src');
+    preview.hidden = true;
+  }
   $('identify').disabled = true;
 }
 
 function setPhoto(blob, label) {
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  photoBlob = blob;
-  previewUrl = URL.createObjectURL(blob);
-  $('photo-preview').src = previewUrl;
-  $('photo-preview').hidden = false;
+  const side = $('photo-side').value;
+  if (photos[side].url) URL.revokeObjectURL(photos[side].url);
+  photos[side] = { blob, url: URL.createObjectURL(blob) };
+  const preview = $(side === 'front' ? 'photo-preview' : 'back-photo-preview');
+  preview.src = photos[side].url;
+  preview.hidden = false;
   $('photo-name').textContent = label;
-  $('identify').disabled = state.busy || !state.identify;
+  $('identify').disabled = state.busy || !state.identify || !photos.front.blob;
+}
+
+async function preparePhoto(url) {
+  const image = new Image();
+  await new Promise((resolve, reject) => {
+    image.onload = resolve;
+    image.onerror = () => reject(new Error('Could not read the photo. Choose another image.'));
+    image.src = url;
+  });
+  if (!image.naturalWidth || !image.naturalHeight) throw new Error('The photo has no image content.');
+  const scale = Math.min(1, 800 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not prepare the photo for saving.');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const photo = canvas.toDataURL('image/jpeg', 0.75);
+  if (!photo.startsWith('data:image/jpeg;base64,')) throw new Error('Could not prepare the photo for saving.');
+  return photo;
 }
 
 async function openCamera() {
@@ -246,19 +342,18 @@ async function openCamera() {
 }
 
 async function storeCard(card) {
-  if (state.shared) {
-    const data = await request(card.id ? `/api/cards/${encodeURIComponent(card.id)}` : '/api/cards',
-      jsonOptions(card.id ? 'PUT' : 'POST', card));
-    if (!data.card) throw new Error('The online service did not return the saved card.');
-    state.cards = card.id ? state.cards.map((item) => item.id === card.id ? data.card : item) : [data.card, ...state.cards];
-  } else {
-    if (!card.id) card.id = crypto.randomUUID();
-    const exists = state.cards.some((item) => item.id === card.id);
-    const cards = exists ? state.cards.map((item) => item.id === card.id ? card : item) : [card, ...state.cards];
-    writeLocalCards(state.owner, cards);
-    state.cards = cards;
+  const data = await request(card.id ? `/api/cards/${encodeURIComponent(card.id)}` : '/api/cards',
+    jsonOptions(card.id ? 'PUT' : 'POST', { ...card, sourceOwner: state.owner }));
+  if (!data.card) throw new Error('The online service did not return the saved card.');
+}
+
+async function refreshAfterChange() {
+  try {
+    await loadCards();
+  } catch (error) {
+    state.ready = false;
+    throw new Error(`The change was saved, but the collection could not be refreshed. Reload the page. ${error.message}`);
   }
-  renderCards();
 }
 
 async function perform(action) {
@@ -278,6 +373,11 @@ async function perform(action) {
 $('add-card').addEventListener('click', () => openCard(null));
 $('new-card').addEventListener('click', () => openCard(null));
 $('filter').addEventListener('input', renderCards);
+$('theme-toggle').addEventListener('click', () => {
+  const dark = document.body.classList.toggle('dark');
+  $('theme-toggle').textContent = dark ? 'Light mode' : 'Dark mode';
+  $('theme-toggle').setAttribute('aria-pressed', String(dark));
+});
 $('close-dialog').addEventListener('click', () => $('card-dialog').close());
 $('cancel-dialog').addEventListener('click', () => $('card-dialog').close());
 $('card-dialog').addEventListener('close', clearPhoto);
@@ -286,6 +386,7 @@ $('card-dialog').addEventListener('cancel', (event) => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopCamera();
+  else refreshInBackground();
 });
 $('owner').addEventListener('change', () => perform(async () => {
   try {
@@ -294,6 +395,23 @@ $('owner').addEventListener('change', () => perform(async () => {
     $('owner').value = state.owner;
     throw error;
   }
+  try {
+    localStorage.setItem('card-cabinet.owner', state.owner);
+  } catch {
+    showMessage('error', 'The collection loaded, but this browser could not remember your collector selection.');
+  }
+}));
+$('import-cards').addEventListener('click', () => perform(async () => {
+  if (!confirm('Import previously saved cards from this browser? Existing shared cards are not overwritten. Old portfolio history is not imported, and importing again may restore cards you deleted.')) return;
+  const collections = owners.map(readLocalCollection);
+  for (const collection of collections) {
+    for (const card of collection.cards) {
+      await request('/api/cards/import', jsonOptions('POST', card));
+    }
+  }
+  $('import-cards').hidden = true;
+  await refreshAfterChange();
+  showMessage('notice', 'Previous cards were imported. Original browser data was kept as a backup.');
 }));
 $('photo').addEventListener('change', () => {
   const file = $('photo').files[0];
@@ -301,6 +419,7 @@ $('photo').addEventListener('change', () => {
   stopCamera();
   setPhoto(file, file.name);
 });
+$('photo-side').addEventListener('change', () => { $('photo').value = ''; });
 $('open-camera').addEventListener('click', openCamera);
 $('close-camera').addEventListener('click', stopCamera);
 $('capture-photo').addEventListener('click', () => perform(async () => {
@@ -328,13 +447,13 @@ $('capture-photo').addEventListener('click', () => perform(async () => {
   if (!blob) throw new Error('Could not capture a photo. Please try again.');
   $('photo').value = '';
   stopCamera();
-  setPhoto(blob, 'Temporary camera photo');
-  $('dialog-message').textContent = 'Photo captured for this session. It has not been sent or saved.';
+  setPhoto(blob, 'Camera photo');
+  $('dialog-message').textContent = 'Photo captured. Save the card to keep it in the shared collection.';
 }));
 $('identify').addEventListener('click', () => perform(async () => {
   const form = new FormData();
-  if (!photoBlob) throw new Error('Take or choose a photo first.');
-  form.append('photo', photoBlob, photoBlob.name || 'card.jpg');
+  if (!photos.front.blob) throw new Error('Take or choose a front photo first.');
+  form.append('photo', photos.front.blob, photos.front.blob.name || 'card.jpg');
   form.append('sport', $('card-form').elements.sport.value);
   const data = await request('/api/identify', { method: 'POST', body: form });
   if (!data.suggestion || typeof data.suggestion !== 'object') throw new Error('No card suggestion was returned.');
@@ -346,14 +465,19 @@ $('identify').addEventListener('click', () => perform(async () => {
 $('card-form').addEventListener('submit', (event) => {
   event.preventDefault();
   perform(async () => {
-    const card = { ...(state.editing || {}), owner: state.owner };
+    const card = { ...(state.editing || {}), owner: $('card-form').elements.collector.value };
     fields.forEach((field) => { card[field] = $('card-form').elements[field].value.trim(); });
+    if (!owners.includes(card.owner)) throw new Error('Choose a collector.');
     if (!card.player) throw new Error('Enter a player name.');
     if (!['Baseball', 'Basketball'].includes(card.sport)) throw new Error('Choose Baseball or Basketball.');
+    card.manualValueCents = parseManualValue($('card-form').elements.manualValue.value.trim());
+    if (photos.front.blob) card.photo = await preparePhoto(photos.front.url);
+    if (photos.back.blob) card.backPhoto = await preparePhoto(photos.back.url);
     card.priceHistory ||= [];
     card.soldHistory ||= [];
     await storeCard(card);
     $('card-dialog').close();
+    await refreshAfterChange();
   });
 });
 document.addEventListener('click', (event) => {
@@ -368,34 +492,44 @@ document.addEventListener('click', (event) => {
     if (button.dataset.action === 'pin') {
       await storeCard({ ...card, pinned: !card.pinned });
     } else if (button.dataset.action === 'remove') {
-      if (state.shared) await request(`/api/cards/${encodeURIComponent(card.id)}?owner=${encodeURIComponent(state.owner)}`, { method: 'DELETE' });
-      const cards = state.cards.filter((item) => item.id !== card.id);
-      if (!state.shared) writeLocalCards(state.owner, cards);
-      state.cards = cards;
-      renderCards();
+      await request(`/api/cards/${encodeURIComponent(card.id)}?owner=${encodeURIComponent(state.owner)}&version=${encodeURIComponent(card.version)}`, { method: 'DELETE' });
     }
+    await refreshAfterChange();
   });
 });
+
+function refreshInBackground() {
+  if (!state.ready || state.busy || document.hidden || $('card-dialog').open) return;
+  perform(() => loadCards());
+}
+
+setInterval(refreshInBackground, 30000);
 
 async function start() {
   setBusy(true);
   try {
-    if (apiUrl) {
-      try {
-        const status = await request('/api/status');
-        state.shared = Boolean(status.sharedCollectionsEnabled);
-        state.identify = Boolean(status.identificationAvailable);
-        showMessage('notice', status.notice || '');
-      } catch (error) {
-        showMessage('error', `Could not connect to the online service: ${error.message}. Cards will be saved only on this device.`);
-      }
+    try {
+      const owner = localStorage.getItem('card-cabinet.owner');
+      if (owners.includes(owner)) state.owner = owner;
+    } catch {
+      showMessage('error', 'This browser could not read the last collector selection.');
     }
+    $('owner').value = state.owner;
+    const status = await request('/api/status');
+    state.shared = Boolean(status.sharedCollectionsEnabled);
+    state.identify = Boolean(status.identificationAvailable);
+    if (!state.shared) throw new Error('Shared storage is not configured. Cards cannot be loaded or saved yet.');
     await loadCards();
     state.ready = true;
+    try {
+      $('import-cards').hidden = !owners.some((owner) => readLocalCollection(owner).cards.length);
+    } catch (error) {
+      showMessage('error', `Could not check previous browser cards: ${error.message}`);
+    }
   } catch (error) {
     showMessage('error', error.message || 'Could not load saved cards.');
   } finally {
-    showStorageStatus();
+    $('photo-hint').hidden = state.identify;
     setBusy(false);
   }
 }

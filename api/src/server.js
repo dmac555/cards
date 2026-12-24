@@ -14,6 +14,7 @@ const providersAck = 'I_UNDERSTAND_PROVIDER_ENDPOINTS_ARE_PUBLIC';
 const salesStorageAck = 'I_HAVE_A_PLAN_THAT_ALLOWS_PERSISTENT_STORAGE';
 const origins = (process.env.WEB_ORIGINS || 'http://localhost:5173')
   .split(',').map((origin) => origin.trim()).filter(Boolean);
+const cardFields = 'id,owner,sport,player,year,set_name,card_number,parallel,grade,notes,pinned,has_photo,has_back_photo,manual_value_cents,version,price_history,sold_history,created_at';
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
@@ -57,7 +58,7 @@ app.use(cors({
     callback(new Error('This website origin is not allowed by WEB_ORIGINS.'));
   },
 }));
-app.use(express.json({ limit: '256kb' }));
+app.use(express.json({ limit: '3mb' }));
 
 app.get('/api/status', (_request, response) => {
   response.json({
@@ -77,10 +78,54 @@ app.get('/api/cards', async (request, response, next) => {
   const owner = request.query.owner;
   if (!OWNERS.includes(owner)) return response.status(400).json({ error: 'Choose David, Ezra, or Elijah.' });
   try {
-    const { data, error } = await supabase.from('cards').select('*').eq('owner', owner).order('created_at', { ascending: false });
-    if (error) throw error;
-    response.json({ cards: data.map(toCard) });
+    const [cards, events] = await Promise.all([
+      fetchAll((from, to) => supabase.from('cards').select(cardFields).eq('owner', owner)
+        .order('created_at', { ascending: false }).order('id').range(from, to)),
+      fetchAll((from, to) => supabase.from('portfolio_events').select('at,delta_cents').eq('owner', owner)
+        .order('id').range(from, to)),
+    ]);
+    let total = 0;
+    const valueHistory = events.map((event) => {
+      total += event.delta_cents;
+      if (!Number.isSafeInteger(total)) throw new Error('Portfolio history exceeds the supported total.');
+      return { at: event.at, cents: total };
+    });
+    response.json({ cards: cards.map(toCard), valueHistory });
   } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/cards/:id/photo/:side', async (request, response, next) => {
+  if (!requireShared(response)) return;
+  const column = request.params.side === 'front' ? 'photo' : request.params.side === 'back' ? 'back_photo' : '';
+  const version = Number(request.query.version);
+  if (!column || !Number.isSafeInteger(version) || version < 1) return response.status(400).json({ error: 'Choose a valid card photo.' });
+  try {
+    const { data, error } = await supabase.from('cards').select(column)
+      .eq('id', request.params.id).eq('version', version).maybeSingle();
+    if (error) throw error;
+    if (!data || !data[column]) return response.status(404).json({ error: 'Card photo not found.' });
+    response.set('Cache-Control', 'no-store');
+    response.type('image/jpeg').send(Buffer.from(data[column].slice('data:image/jpeg;base64,'.length), 'base64'));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/cards/import', async (request, response, next) => {
+  if (!requireShared(response)) return;
+  try {
+    const id = request.body?.id;
+    if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return response.status(400).json({ error: 'An existing card has an invalid ID and was not imported.' });
+    }
+    const card = validateCard(request.body);
+    const { error } = await supabase.from('cards').upsert({ ...card, id }, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) throw error;
+    response.json({ importedOrAlreadyPresent: true });
+  } catch (error) {
+    if (error instanceof InputError) return response.status(400).json({ error: error.message });
     next(error);
   }
 });
@@ -89,7 +134,7 @@ app.post('/api/cards', async (request, response, next) => {
   if (!requireShared(response)) return;
   try {
     const card = validateCard(request.body);
-    const { data, error } = await supabase.from('cards').insert(card).select('*').single();
+    const { data, error } = await supabase.from('cards').insert(card).select(cardFields).single();
     if (error) throw error;
     response.status(201).json({ card: toCard(data) });
   } catch (error) {
@@ -102,10 +147,12 @@ app.put('/api/cards/:id', async (request, response, next) => {
   if (!requireShared(response)) return;
   try {
     const card = validateCard(request.body);
+    if (!OWNERS.includes(request.body.sourceOwner)) return response.status(400).json({ error: 'Choose the original collector.' });
+    if (!Number.isSafeInteger(request.body.version) || request.body.version < 1) return response.status(400).json({ error: 'A valid card version is required.' });
     const { data, error } = await supabase.from('cards').update(card)
-      .eq('id', request.params.id).eq('owner', card.owner).select('*').maybeSingle();
+      .eq('id', request.params.id).eq('owner', request.body.sourceOwner).eq('version', request.body.version).select(cardFields).maybeSingle();
     if (error) throw error;
-    if (!data) return response.status(404).json({ error: 'Card not found in this collection.' });
+    if (!data) return response.status(409).json({ error: 'This card changed or was moved. Reload the page before editing it again.' });
     response.json({ card: toCard(data) });
   } catch (error) {
     if (error instanceof InputError) return response.status(400).json({ error: error.message });
@@ -116,11 +163,13 @@ app.put('/api/cards/:id', async (request, response, next) => {
 app.delete('/api/cards/:id', async (request, response, next) => {
   if (!requireShared(response)) return;
   if (!OWNERS.includes(request.query.owner)) return response.status(400).json({ error: 'Choose David, Ezra, or Elijah.' });
+  const version = Number(request.query.version);
+  if (!Number.isSafeInteger(version) || version < 1) return response.status(400).json({ error: 'A valid card version is required.' });
   try {
     const { data, error } = await supabase.from('cards').delete()
-      .eq('id', request.params.id).eq('owner', request.query.owner).select('id').maybeSingle();
+      .eq('id', request.params.id).eq('owner', request.query.owner).eq('version', version).select('id').maybeSingle();
     if (error) throw error;
-    if (!data) return response.status(404).json({ error: 'Card not found in this collection.' });
+    if (!data) return response.status(409).json({ error: 'This card changed or was moved. Reload the page before removing it.' });
     response.json({ deleted: true });
   } catch (error) {
     next(error);
@@ -307,6 +356,16 @@ app.use((error, _request, response, _next) => {
 });
 
 app.listen(port, () => console.log(`Card API listening on port ${port}`));
+
+async function fetchAll(query) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await query(from, from + 999);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) return rows;
+  }
+}
 
 function requireShared(response) {
   if (sharedEnabled) return true;

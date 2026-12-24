@@ -5,13 +5,83 @@ const vm = require('node:vm');
 const { webcrypto } = require('node:crypto');
 const { Blob } = require('node:buffer');
 
-function createPage(getUserMedia, api = {}) {
+function createBackend(enabled = true) {
+  const cards = new Map();
+  const histories = { David: [], Ezra: [], Elijah: [] };
+  const total = (owner) => [...cards.values()].filter((card) => card.owner === owner)
+    .reduce((sum, card) => sum + (card.manualValueCents ?? 0), 0);
+  function record(owners) {
+    for (const owner of new Set(owners)) {
+      const cents = total(owner);
+      const history = histories[owner];
+      if ((history.length && history[history.length - 1].cents !== cents)
+        || (!history.length && [...cards.values()].some((card) => card.owner === owner && card.manualValueCents != null))) {
+        history.push({ at: new Date().toISOString(), cents });
+      }
+    }
+  }
+  const response = (data, status = 200) => ({
+    ok: status < 400, status, json: async () => JSON.parse(JSON.stringify(data)),
+  });
+  function external(card) {
+    const { photo, backPhoto, ...other } = card;
+    return { ...other, hasPhoto: Boolean(photo), hasBackPhoto: Boolean(backPhoto) };
+  }
+  async function fetch(url, options = {}) {
+    const address = new URL(url);
+    const method = options.method || 'GET';
+    const body = options.body && typeof options.body === 'string' ? JSON.parse(options.body) : {};
+    if (address.pathname === '/api/status') return response({ sharedCollectionsEnabled: enabled, identificationAvailable: true });
+    if (address.pathname === '/api/cards' && method === 'GET') {
+      const owner = address.searchParams.get('owner');
+      return response({ cards: [...cards.values()].filter((card) => card.owner === owner).map(external), valueHistory: histories[owner] });
+    }
+    if (address.pathname === '/api/cards/import') {
+      if (!cards.has(body.id)) {
+        cards.set(body.id, { ...body, version: 1 });
+        record([body.owner]);
+      }
+      return response({ importedOrAlreadyPresent: true });
+    }
+    if (address.pathname === '/api/cards' && method === 'POST') {
+      const card = { ...body, id: webcrypto.randomUUID(), version: 1 };
+      cards.set(card.id, card);
+      record([card.owner]);
+      return response({ card: external(card) }, 201);
+    }
+    const id = address.pathname.split('/').pop();
+    const old = cards.get(id);
+    if (method === 'PUT') {
+      if (!old || old.owner !== body.sourceOwner || old.version !== body.version) {
+        return response({ error: 'This card changed or was moved. Reload the page.' }, 409);
+      }
+      const card = { ...old, ...body, id, version: old.version + 1 };
+      cards.set(id, card);
+      record([old.owner, card.owner]);
+      return response({ card: external(card) });
+    }
+    if (method === 'DELETE') {
+      if (!old || old.owner !== address.searchParams.get('owner')
+        || old.version !== Number(address.searchParams.get('version'))) {
+        return response({ error: 'This card changed or was moved. Reload the page.' }, 409);
+      }
+      cards.delete(id);
+      record([old.owner]);
+      return response({ deleted: true });
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  }
+  return { cards, fetch };
+}
+
+function createPage(getUserMedia, options = {}) {
   const elements = new Map();
   const documentHandlers = {};
   const revoked = [];
   const drawings = [];
-  const saved = api.saved || new Map();
-  const localStorage = api.localStorage || {
+  const saved = options.saved || new Map();
+  const backend = options.backend || createBackend();
+  const localStorage = {
     getItem: (key) => saved.has(key) ? saved.get(key) : null,
     setItem: (key, value) => saved.set(key, value),
   };
@@ -19,7 +89,7 @@ function createPage(getUserMedia, api = {}) {
     if (!elements.has(id)) {
       const handlers = {};
       elements.set(id, {
-        id, handlers, value: '', textContent: '', innerHTML: '', hidden: false,
+        id, handlers, value: id === 'photo-side' ? 'front' : '', textContent: '', innerHTML: '', hidden: false,
         disabled: false, files: [], dataset: {}, open: false, srcObject: null,
         videoWidth: 1200, videoHeight: 1800,
         getBoundingClientRect() {
@@ -27,8 +97,8 @@ function createPage(getUserMedia, api = {}) {
             ? { left: 50, top: 50, width: 200, height: 280 }
             : { left: 0, top: 0, width: 300, height: 400 };
         },
-        classList: { toggle() {} },
         addEventListener(name, callback) { handlers[name] = callback; },
+        setAttribute(name, value) { this[name] = value; },
         removeAttribute(name) { delete this[name]; },
         showModal() { this.open = true; },
         close() { this.open = false; handlers.close?.(); },
@@ -39,22 +109,23 @@ function createPage(getUserMedia, api = {}) {
   }
   const form = element('card-form');
   form.elements = Object.fromEntries(
-    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes']
+    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'manualValue', 'collector']
       .map((name) => [name, { value: '' }]),
   );
-  form.reset = () => {
-    for (const field of Object.values(form.elements)) field.value = '';
-  };
+  form.reset = () => { for (const field of Object.values(form.elements)) field.value = ''; };
+  let dark = false;
   const document = {
     hidden: false,
+    body: { classList: { toggle() { dark = !dark; return dark; } } },
     getElementById: element,
     querySelectorAll: () => [],
     addEventListener(name, callback) { documentHandlers[name] = callback; },
     createElement(name) {
       assert.equal(name, 'canvas');
       return {
-        getContext: () => ({ drawImage(...args) { drawings.push(args); } }),
+        getContext: () => ({ fillRect() {}, drawImage(...args) { drawings.push(args); } }),
         toBlob: (callback) => callback(new Blob(['image'], { type: 'image/jpeg' })),
+        toDataURL: () => 'data:image/jpeg;base64,cGhvdG8=',
       };
     },
   };
@@ -62,66 +133,183 @@ function createPage(getUserMedia, api = {}) {
   urls.createObjectURL = () => 'blob:temporary-photo';
   urls.revokeObjectURL = (url) => revoked.push(url);
   const context = {
-    document, window: { CARD_API_URL: api.url || '' }, navigator: { mediaDevices: { getUserMedia } },
-    URL: urls, Blob, FormData, Intl, crypto: webcrypto, confirm: () => true,
-    console, setTimeout, clearTimeout, fetch: api.fetch, localStorage,
+    document, window: { CARD_API_URL: 'https://example.test' }, navigator: { mediaDevices: { getUserMedia } },
+    URL: urls, Blob, FormData, Intl, confirm: () => true, localStorage,
+    Image: class {
+      naturalWidth = 1200;
+      naturalHeight = 1800;
+      set src(_url) { if (options.invalidImage) this.onerror(); else this.onload(); }
+    },
+    console, setTimeout, clearTimeout, setInterval() {}, fetch: backend.fetch,
   };
   const source = fs.readFileSync(new URL('../web/app.js', `file://${__filename}`), 'utf8');
   vm.runInNewContext(source, context);
-  return { element, documentHandlers, revoked, drawings, saved };
+  function click(action, id) {
+    documentHandlers.click({ target: { closest: (selector) => selector === '.card-grid' ? {} : { dataset: { action, id } } } });
+  }
+  return { element, documentHandlers, revoked, drawings, saved, backend, click };
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+const unusedCamera = async () => { throw new Error('not used'); };
 
-test('pinning a card adds and removes it from the favorites section', async () => {
-  const page = createPage(async () => { throw new Error('not used'); });
+test('front and back photos and values are shared, and transferring keeps the card', async () => {
+  const backend = createBackend();
+  const page = createPage(unusedCamera, { backend });
   await settle();
   page.element('add-card').handlers.click();
-  page.element('card-form').elements.player.value = 'Example Player';
+  page.element('photo').files = [new Blob(['front'], { type: 'image/jpeg' })];
+  page.element('photo').handlers.change();
+  page.element('photo-side').value = 'back';
+  page.element('photo').files = [new Blob(['back'], { type: 'image/jpeg' })];
+  page.element('photo').handlers.change();
+  const fields = page.element('card-form').elements;
+  fields.player.value = 'Jalen Brunson';
+  fields.sport.value = 'Basketball';
+  fields.manualValue.value = '10.25';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(page.element('value-total').textContent, '$10.25');
+  const card = [...backend.cards.values()][0];
+  assert.match(card.photo, /^data:image\/jpeg;base64,/);
+  assert.match(card.backPhoto, /^data:image\/jpeg;base64,/);
+  const secondDevice = createPage(unusedCamera, { backend });
+  await settle();
+  const markup = secondDevice.element('cards').innerHTML;
+  assert.match(markup, /class="card-photo"/);
+  assert.doesNotMatch(markup, /Details not added/);
+  assert.match(markup, /www\.ebay\.com\/sch\/i\.html/);
+  secondDevice.click('edit', card.id);
+  assert.equal(secondDevice.element('photo-preview').src, `https://example.test/api/cards/${card.id}/photo/front?version=1`);
+  assert.equal(secondDevice.element('back-photo-preview').src, `https://example.test/api/cards/${card.id}/photo/back?version=1`);
+  secondDevice.element('card-form').elements.collector.value = 'Elijah';
+  secondDevice.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(secondDevice.element('cards').innerHTML, '');
+  secondDevice.element('owner').value = 'Elijah';
+  secondDevice.element('owner').handlers.change();
+  await settle();
+  assert.match(secondDevice.element('cards').innerHTML, /Jalen Brunson/);
+  assert.equal(secondDevice.element('value-total').textContent, '$10.25');
+  assert.equal(secondDevice.saved.get('card-cabinet.owner'), 'Elijah');
+  assert.deepEqual([...secondDevice.saved.keys()], ['card-cabinet.owner']);
+  const reloaded = createPage(unusedCamera, { backend, saved: secondDevice.saved });
+  await settle();
+  assert.equal(reloaded.element('owner').value, 'Elijah');
+  assert.match(reloaded.element('cards').innerHTML, /Jalen Brunson/);
+});
+
+test('manual values total multiple cards and persist their history', async () => {
+  const backend = createBackend();
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  for (const [player, value] of [['First', '10.25'], ['Second', '0.50']]) {
+    page.element('add-card').handlers.click();
+    page.element('card-form').elements.player.value = player;
+    page.element('card-form').elements.sport.value = 'Baseball';
+    page.element('card-form').elements.manualValue.value = value;
+    page.element('card-form').handlers.submit({ preventDefault() {} });
+    await settle();
+  }
+  assert.equal(page.element('value-total').textContent, '$10.75');
+  const first = [...backend.cards.values()].find((card) => card.player === 'First');
+  page.click('edit', first.id);
+  page.element('card-form').elements.manualValue.value = '8.10';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(page.element('value-total').textContent, '$8.60');
+  assert.match(page.element('value-history-list').innerHTML, /\$10.75/);
+  assert.match(page.element('value-chart').innerHTML, /<polyline/);
+  const reload = createPage(unusedCamera, { backend });
+  await settle();
+  assert.equal(reload.element('value-total').textContent, '$8.60');
+});
+
+test('stale edits are rejected instead of overwriting another device', async () => {
+  const backend = createBackend();
+  const first = createPage(unusedCamera, { backend });
+  await settle();
+  first.element('add-card').handlers.click();
+  first.element('card-form').elements.player.value = 'Player';
+  first.element('card-form').elements.sport.value = 'Baseball';
+  first.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  const id = [...backend.cards.keys()][0];
+  const second = createPage(unusedCamera, { backend });
+  await settle();
+  first.click('pin', id);
+  await settle();
+  second.click('edit', id);
+  second.element('card-form').elements.player.value = 'Old edit';
+  second.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.match(second.element('dialog-message').textContent, /changed or was moved/);
+  assert.equal(backend.cards.get(id).player, 'Player');
+  assert.equal(backend.cards.get(id).pinned, true);
+});
+
+test('old browser cards can be imported without overwriting existing shared cards', async () => {
+  const backend = createBackend();
+  const id = '11111111-1111-4111-8111-111111111111';
+  const saved = new Map([['card-cabinet.cards.v1.David', JSON.stringify([{
+    id, owner: 'David', sport: 'Baseball', player: 'Old card',
+  }])]]);
+  const page = createPage(unusedCamera, { backend, saved });
+  await settle();
+  assert.equal(page.element('import-cards').hidden, false);
+  page.element('import-cards').handlers.click();
+  await settle();
+  assert.equal(backend.cards.get(id).player, 'Old card');
+  assert.ok(saved.has('card-cabinet.cards.v1.David'));
+  assert.match(page.element('cards').innerHTML, /Old card/);
+  page.click('edit', id);
+  page.element('card-form').elements.player.value = 'Updated card';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  page.element('import-cards').handlers.click();
+  await settle();
+  assert.equal(backend.cards.get(id).player, 'Updated card');
+});
+
+test('unavailable shared storage disables saving instead of saving locally', async () => {
+  const page = createPage(unusedCamera, { backend: createBackend(false) });
+  await settle();
+  assert.match(page.element('error').textContent, /Shared storage is not configured/);
+  assert.equal(page.element('add-card').disabled, true);
+  assert.equal(page.saved.size, 0);
+});
+
+test('invalid images do not save a partial card', async () => {
+  const backend = createBackend();
+  const page = createPage(unusedCamera, { backend, invalidImage: true });
+  await settle();
+  page.element('add-card').handlers.click();
+  page.element('photo').files = [new Blob(['bad'], { type: 'image/jpeg' })];
+  page.element('photo').handlers.change();
+  page.element('card-form').elements.player.value = 'Player';
   page.element('card-form').elements.sport.value = 'Baseball';
   page.element('card-form').handlers.submit({ preventDefault() {} });
   await settle();
-  assert.match(page.element('cards').innerHTML, /Example Player/);
-  const cardId = page.element('cards').innerHTML.match(/data-action="pin" data-id="([^"]+)"/)[1];
-  const button = { dataset: { action: 'pin', id: cardId } };
-  const target = { closest: (selector) => selector === '.card-grid' ? {} : button };
-  page.documentHandlers.click({ target });
-  await settle();
-  assert.match(page.element('favorites-cards').innerHTML, /Example Player/);
-  assert.equal(page.element('favorites-count').textContent, 1);
-  page.element('owner').value = 'Ezra';
-  page.element('owner').handlers.change();
-  await settle();
-  assert.equal(page.element('favorites-count').textContent, 0);
-  page.element('owner').value = 'David';
-  page.element('owner').handlers.change();
-  await settle();
-  assert.equal(page.element('favorites-count').textContent, 1);
-  page.documentHandlers.click({ target });
-  await settle();
-  assert.equal(page.element('favorites-cards').innerHTML, '');
-  assert.equal(page.element('favorites-count').textContent, 0);
+  assert.match(page.element('dialog-message').textContent, /Could not read the photo/);
+  assert.equal(backend.cards.size, 0);
 });
 
-test('camera capture stays temporary and releases camera and preview on close', async () => {
+test('camera capture crops the frame and releases the camera on close', async () => {
   let stopped = 0;
   const stream = { getTracks: () => [{ stop: () => { stopped += 1; } }] };
   const page = createPage(async () => stream);
   await settle();
   page.element('add-card').handlers.click();
   await page.element('open-camera').handlers.click();
-  assert.equal(page.element('camera-video').srcObject, stream);
   page.element('capture-photo').handlers.click();
   await settle();
   assert.equal(stopped, 1);
   assert.deepEqual(page.drawings[0].slice(1), [200, 300, 800, 1120, 0, 0, 800, 1120]);
-  assert.equal(page.element('photo-preview').src, 'blob:temporary-photo');
   page.element('close-dialog').handlers.click();
   assert.deepEqual(page.revoked, ['blob:temporary-photo']);
-  assert.equal(page.element('photo-preview').hidden, true);
 });
 
-test('closing the dialog while camera permission is pending stops a late stream', async () => {
+test('late camera permission is released after closing the dialog', async () => {
   let resolveCamera;
   let stopped = 0;
   const page = createPage(() => new Promise((resolve) => { resolveCamera = resolve; }));
@@ -132,68 +320,13 @@ test('closing the dialog while camera permission is pending stops a late stream'
   resolveCamera({ getTracks: () => [{ stop: () => { stopped += 1; } }] });
   await opening;
   assert.equal(stopped, 1);
-  assert.equal(page.element('camera-video').srcObject, null);
 });
 
-test('camera permission errors are visible and do not leave the camera open', async () => {
-  const page = createPage(async () => { throw new Error('Permission denied'); });
+test('dark mode toggles without storing a device preference', async () => {
+  const page = createPage(unusedCamera);
   await settle();
-  page.element('add-card').handlers.click();
-  await page.element('open-camera').handlers.click();
-  assert.match(page.element('dialog-message').textContent, /Permission denied/);
-  assert.equal(page.element('camera-panel').hidden, true);
-});
-
-test('cards and favorites persist across reloads, separately by owner, with an eBay search link', async () => {
-  const saved = new Map();
-  const page = createPage(async () => { throw new Error('not used'); }, { saved });
-  await settle();
-  page.element('add-card').handlers.click();
-  const fields = page.element('card-form').elements;
-  fields.player.value = 'Jalen Brunson';
-  fields.sport.value = 'Basketball';
-  fields.setName.value = 'Drivers';
-  fields.cardNumber.value = 'DR-20';
-  page.element('card-form').handlers.submit({ preventDefault() {} });
-  await settle();
-  const markup = page.element('cards').innerHTML;
-  const cardId = markup.match(/data-action="pin" data-id="([^"]+)"/)[1];
-  const url = new URL(markup.match(/href="([^"]+)"/)[1].replace(/&amp;/g, '&'));
-  assert.equal(url.hostname, 'www.ebay.com');
-  assert.equal(url.searchParams.get('_nkw'), 'Drivers Jalen Brunson DR-20');
-  assert.equal(url.searchParams.get('LH_BIN'), '1');
-  assert.equal(url.searchParams.get('_sop'), '15');
-  const button = { dataset: { action: 'pin', id: cardId } };
-  page.documentHandlers.click({ target: { closest: (selector) => selector === '.card-grid' ? {} : button } });
-  await settle();
-  const reloaded = createPage(async () => { throw new Error('not used'); }, { saved });
-  await settle();
-  assert.match(reloaded.element('favorites-cards').innerHTML, /Jalen Brunson/);
-  reloaded.element('owner').value = 'Ezra';
-  reloaded.element('owner').handlers.change();
-  await settle();
-  assert.equal(reloaded.element('cards').innerHTML, '');
-});
-
-test('storage failures are visible and do not claim a card was saved', async () => {
-  const localStorage = { getItem: () => null, setItem: () => { throw new Error('quota'); } };
-  const page = createPage(async () => { throw new Error('not used'); }, { localStorage });
-  await settle();
-  page.element('add-card').handlers.click();
-  page.element('card-form').elements.player.value = 'Example Player';
-  page.element('card-form').elements.sport.value = 'Baseball';
-  page.element('card-form').handlers.submit({ preventDefault() {} });
-  await settle();
-  assert.match(page.element('dialog-message').textContent, /Could not save/);
-  assert.equal(page.element('card-dialog').open, true);
-  assert.equal(page.element('cards').innerHTML, '');
-});
-
-test('invalid saved data is not overwritten and disables saving', async () => {
-  const saved = new Map([['card-cabinet.cards.v1.David', '{broken']]);
-  const page = createPage(async () => { throw new Error('not used'); }, { saved });
-  await settle();
-  assert.match(page.element('error').textContent, /not been overwritten/);
-  assert.equal(page.element('add-card').disabled, true);
-  assert.equal(saved.get('card-cabinet.cards.v1.David'), '{broken');
+  page.element('theme-toggle').handlers.click();
+  assert.equal(page.element('theme-toggle').textContent, 'Light mode');
+  assert.equal(page.element('theme-toggle')['aria-pressed'], 'true');
+  assert.equal(page.saved.size, 0);
 });

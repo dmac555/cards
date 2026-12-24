@@ -52,6 +52,15 @@ export function validateCard(body) {
     || body.manualValueCents < 0 || body.manualValueCents > 100000000000)) {
     throw new InputError('Manual value must be a non-negative amount in cents.');
   }
+  const hasSerial = body.serialNumber !== undefined || body.serialTotal !== undefined;
+  if (hasSerial && (typeof body.serialNumber !== 'string' || typeof body.serialTotal !== 'string'
+    || !((body.serialNumber === '' && body.serialTotal === '')
+      || (/^[0-9]{1,10}$/.test(body.serialNumber) && /^[0-9]{1,10}$/.test(body.serialTotal))))) {
+    throw new InputError('Enter both numbered values as whole numbers, or leave both blank.');
+  }
+  if (body.autograph !== undefined && typeof body.autograph !== 'boolean') {
+    throw new InputError('Autograph must be checked or unchecked.');
+  }
 
   return {
     owner: body.owner,
@@ -61,6 +70,9 @@ export function validateCard(body) {
     set_name: clean(body.setName, 120),
     card_number: clean(body.cardNumber, 40),
     parallel: clean(body.parallel, 80),
+    ...(hasSerial ? { serial_number: body.serialNumber, serial_total: body.serialTotal } : {}),
+    ...(body.relic === undefined ? {} : { relic: clean(body.relic, 120) }),
+    ...(body.autograph === undefined ? {} : { autograph: body.autograph }),
     grade: clean(body.grade, 40),
     notes: clean(body.notes, 500),
     pinned: body.pinned ?? false,
@@ -82,6 +94,10 @@ export function toCard(row) {
     setName: row.set_name,
     cardNumber: row.card_number,
     parallel: row.parallel,
+    serialNumber: row.serial_number,
+    serialTotal: row.serial_total,
+    relic: row.relic,
+    autograph: row.autograph,
     grade: row.grade,
     notes: row.notes,
     pinned: row.pinned ?? false,

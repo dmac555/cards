@@ -16,7 +16,7 @@ const state = {
   identify: false,
   editing: null,
 };
-const fields = ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes'];
+const fields = ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic'];
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -25,7 +25,9 @@ function escapeHtml(value) {
 }
 
 function title(card) {
-  return [card.year, card.setName, card.player, card.cardNumber && `#${card.cardNumber}`]
+  return [card.year, card.setName, card.player, card.cardNumber && `#${card.cardNumber}`, card.parallel,
+    card.serialNumber && card.serialTotal && `${card.serialNumber}/${card.serialTotal}`,
+    card.relic && `Relic: ${card.relic}`, card.autograph && 'Autograph']
     .filter(Boolean).join(' · ');
 }
 
@@ -158,7 +160,7 @@ function renderCards() {
       </button>
       <div class="card-content">
         <div class="card-title-row"><h3>${escapeHtml(title(card))}</h3><div class="title-actions"><button class="pin-button" data-action="pin" data-id="${id}" aria-pressed="${Boolean(card.pinned)}" aria-label="${card.pinned ? 'Unpin' : 'Pin'} ${escapeHtml(title(card))}">${card.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div></div>
-        ${[card.parallel, card.grade].some(Boolean) ? `<p class="card-meta">${escapeHtml([card.parallel, card.grade].filter(Boolean).join(' · '))}</p>` : ''}
+        ${card.grade ? `<p class="card-meta">${escapeHtml(card.grade)}</p>` : ''}
         ${card.manualValueCents == null ? '' : `<p class="card-meta">Your value: ${escapeHtml(formatValue(card.manualValueCents))}</p>`}
         <div class="card-actions">
           <a class="ebay-search-link" href="${escapeHtml(ebaySearchUrl(card))}" target="_blank" rel="noopener noreferrer">Find on eBay ↗</a>
@@ -238,6 +240,9 @@ function openCard(card) {
   $('photo-side').value = 'front';
   if (card) {
     fields.forEach((field) => { $('card-form').elements[field].value = card[field] || ''; });
+    $('card-form').elements.serialNumber.value = card.serialNumber || '';
+    $('card-form').elements.serialTotal.value = card.serialTotal || '';
+    $('card-form').elements.autograph.checked = Boolean(card.autograph);
     if (card.manualValueCents != null) $('card-form').elements.manualValue.value = (card.manualValueCents / 100).toFixed(2);
     const photo = savedPhoto(card);
     if (photo) {
@@ -458,7 +463,7 @@ $('identify').addEventListener('click', () => perform(async () => {
   form.append('sport', $('card-form').elements.sport.value);
   const data = await request('/api/identify', { method: 'POST', body: form });
   if (!data.suggestion || typeof data.suggestion !== 'object') throw new Error('No card suggestion was returned.');
-  fields.filter((field) => field !== 'notes').forEach((field) => {
+  fields.filter((field) => !['notes', 'relic'].includes(field)).forEach((field) => {
     if (data.suggestion[field]) $('card-form').elements[field].value = data.suggestion[field];
   });
   $('dialog-message').textContent = data.note || 'This is an AI suggestion. Check every field before saving.';
@@ -471,6 +476,13 @@ $('card-form').addEventListener('submit', (event) => {
     if (!owners.includes(card.owner)) throw new Error('Choose a collector.');
     if (!card.player) throw new Error('Enter a player name.');
     if (!['Baseball', 'Basketball'].includes(card.sport)) throw new Error('Choose Baseball or Basketball.');
+    card.serialNumber = $('card-form').elements.serialNumber.value.trim();
+    card.serialTotal = $('card-form').elements.serialTotal.value.trim();
+    if (!((card.serialNumber === '' && card.serialTotal === '')
+      || (/^[0-9]{1,10}$/.test(card.serialNumber) && /^[0-9]{1,10}$/.test(card.serialTotal)))) {
+      throw new Error('Enter both numbered values as whole numbers, or leave both blank.');
+    }
+    card.autograph = $('card-form').elements.autograph.checked;
     card.manualValueCents = parseManualValue($('card-form').elements.manualValue.value.trim());
     if (photos.front.blob) card.photo = await preparePhoto(photos.front.url);
     if (photos.back.blob) card.backPhoto = await preparePhoto(photos.back.url);
@@ -520,6 +532,7 @@ async function start() {
     state.shared = Boolean(status.sharedCollectionsEnabled);
     state.identify = Boolean(status.identificationAvailable);
     if (!state.shared) throw new Error('Shared storage is not configured. Cards cannot be loaded or saved yet.');
+    if (status.cardDetailsVersion !== 1) throw new Error('The online service needs an update before cards can be loaded or saved.');
     await loadCards();
     state.ready = true;
     try {

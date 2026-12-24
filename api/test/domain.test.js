@@ -72,6 +72,29 @@ test('rejects unknown collectors, unsupported sports, and malformed price histor
   }));
 });
 
+test('validates and maps numbered, relic, and autograph details without erasing omitted fields', () => {
+  const base = { owner: 'David', sport: 'Baseball', player: 'Player' };
+  const oldClient = validateCard(base);
+  assert.equal('serial_number' in oldClient, false);
+  assert.equal('relic' in oldClient, false);
+  assert.equal('autograph' in oldClient, false);
+  const saved = validateCard({ ...base, serialNumber: '04', serialTotal: '25', relic: ' Jersey ', autograph: true });
+  const card = toCard(saved);
+  assert.equal(card.serialNumber, '04');
+  assert.equal(card.serialTotal, '25');
+  assert.equal(card.relic, 'Jersey');
+  assert.equal(card.autograph, true);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(validateCard({ ...base, serialNumber: '', serialTotal: '', relic: '', autograph: false }))
+      .filter(([key]) => ['serial_number', 'serial_total', 'relic', 'autograph'].includes(key))),
+    { serial_number: '', serial_total: '', relic: '', autograph: false },
+  );
+  assert.throws(() => validateCard({ ...base, serialNumber: '4' }), /both numbered values/);
+  assert.throws(() => validateCard({ ...base, serialNumber: '4.5', serialTotal: '25' }), /both numbered values/);
+  assert.throws(() => validateCard({ ...base, serialNumber: '12345678901', serialTotal: '25' }), /both numbered values/);
+  assert.throws(() => validateCard({ ...base, autograph: 'yes' }), /Autograph/);
+});
+
 test('averages valid listing asking prices and returns null for no usable prices', () => {
   assert.equal(averageAskingPrice([
     { price: 10 },

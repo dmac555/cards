@@ -31,7 +31,7 @@ function createBackend(enabled = true) {
     const address = new URL(url);
     const method = options.method || 'GET';
     const body = options.body && typeof options.body === 'string' ? JSON.parse(options.body) : {};
-    if (address.pathname === '/api/status') return response({ sharedCollectionsEnabled: enabled, identificationAvailable: true });
+    if (address.pathname === '/api/status') return response({ sharedCollectionsEnabled: enabled, identificationAvailable: true, cardDetailsVersion: 1 });
     if (address.pathname === '/api/cards' && method === 'GET') {
       const owner = address.searchParams.get('owner');
       return response({ cards: [...cards.values()].filter((card) => card.owner === owner).map(external), valueHistory: histories[owner] });
@@ -109,10 +109,10 @@ function createPage(getUserMedia, options = {}) {
   }
   const form = element('card-form');
   form.elements = Object.fromEntries(
-    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'manualValue', 'collector']
-      .map((name) => [name, { value: '' }]),
+    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic', 'serialNumber', 'serialTotal', 'autograph', 'manualValue', 'collector']
+      .map((name) => [name, { value: '', checked: false }]),
   );
-  form.reset = () => { for (const field of Object.values(form.elements)) field.value = ''; };
+  form.reset = () => { for (const field of Object.values(form.elements)) { field.value = ''; field.checked = false; } };
   let dark = true;
   const document = {
     hidden: false,
@@ -152,6 +152,55 @@ function createPage(getUserMedia, options = {}) {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const unusedCamera = async () => { throw new Error('not used'); };
+
+test('card details appear in titles and survive editing on another device', async () => {
+  const backend = createBackend();
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  page.element('add-card').handlers.click();
+  const fields = page.element('card-form').elements;
+  fields.player.value = 'Player';
+  fields.sport.value = 'Baseball';
+  fields.parallel.value = 'Gold Refractor';
+  fields.serialNumber.value = '04';
+  fields.serialTotal.value = '25';
+  fields.relic.value = 'Jersey';
+  fields.autograph.checked = true;
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  const id = [...backend.cards.keys()][0];
+  const other = createPage(unusedCamera, { backend });
+  await settle();
+  assert.match(other.element('cards').innerHTML, /Gold Refractor · 04\/25 · Relic: Jersey · Autograph/);
+  other.click('edit', id);
+  const edit = other.element('card-form').elements;
+  assert.equal(edit.serialNumber.value, '04');
+  assert.equal(edit.serialTotal.value, '25');
+  assert.equal(edit.relic.value, 'Jersey');
+  assert.equal(edit.autograph.checked, true);
+  edit.serialNumber.value = '';
+  edit.serialTotal.value = '';
+  edit.relic.value = '';
+  edit.autograph.checked = false;
+  other.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.doesNotMatch(other.element('cards').innerHTML, /04\/25|Relic: Jersey|Autograph/);
+});
+
+test('an incomplete numbered pair is not saved', async () => {
+  const backend = createBackend();
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  page.element('add-card').handlers.click();
+  const fields = page.element('card-form').elements;
+  fields.player.value = 'Player';
+  fields.sport.value = 'Baseball';
+  fields.serialNumber.value = '4';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.match(page.element('dialog-message').textContent, /both numbered values/);
+  assert.equal(backend.cards.size, 0);
+});
 
 test('front and back photos and values are shared, and transferring keeps the card', async () => {
   const backend = createBackend();
@@ -277,6 +326,18 @@ test('unavailable shared storage disables saving instead of saving locally', asy
   assert.match(page.element('error').textContent, /Shared storage is not configured/);
   assert.equal(page.element('add-card').disabled, true);
   assert.equal(page.saved.size, 0);
+});
+
+test('an older API cannot silently discard the new card details', async () => {
+  const backend = createBackend();
+  const fetch = backend.fetch;
+  backend.fetch = async (url, options) => url.endsWith('/api/status')
+    ? { ok: true, json: async () => ({ sharedCollectionsEnabled: true }) }
+    : fetch(url, options);
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  assert.match(page.element('error').textContent, /online service needs an update/);
+  assert.equal(page.element('add-card').disabled, true);
 });
 
 test('invalid images do not save a partial card', async () => {

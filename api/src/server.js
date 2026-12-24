@@ -14,7 +14,7 @@ const providersAck = 'I_UNDERSTAND_PROVIDER_ENDPOINTS_ARE_PUBLIC';
 const salesStorageAck = 'I_HAVE_A_PLAN_THAT_ALLOWS_PERSISTENT_STORAGE';
 const origins = (process.env.WEB_ORIGINS || 'http://localhost:5173')
   .split(',').map((origin) => origin.trim()).filter(Boolean);
-const cardFields = 'id,owner,sport,player,year,set_name,card_number,parallel,grade,notes,pinned,has_photo,has_back_photo,manual_value_cents,version,price_history,sold_history,created_at';
+const cardFields = 'id,owner,sport,player,year,set_name,card_number,parallel,serial_number,serial_total,relic,autograph,grade,notes,pinned,has_photo,has_back_photo,manual_value_cents,version,price_history,sold_history,created_at';
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
@@ -63,6 +63,7 @@ app.use(express.json({ limit: '3mb' }));
 app.get('/api/status', (_request, response) => {
   response.json({
     sharedCollectionsEnabled: sharedEnabled,
+    cardDetailsVersion: 1,
     identificationAvailable: publicProviderApisEnabled && Boolean(process.env.CARDSIGHT_API_KEY || process.env.GEMINI_API_KEY),
     pricingAvailable: publicProviderApisEnabled && Boolean(process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET),
     soldSalesAvailable: soldSalesEnabled,

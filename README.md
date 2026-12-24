@@ -4,7 +4,7 @@ A plain HTML, CSS, and JavaScript site for David, Ezra, and Elijah's baseball an
 
 ## Important: storage and privacy
 
-Cards, front and back photos, manual values, value history, and favorites require a separately hosted API connected to Supabase. Until shared storage is configured and reachable, the app cannot load or save cards; it does not silently save new cards on the device. Only the last selected collector is remembered in browser storage. Dark mode lasts for the current page session.
+Cards, front and back photos, manual values, value history, and favorites require a separately hosted API connected to Supabase. Until shared storage is configured and reachable, the app cannot load or save cards; it does not silently save new cards on the device. Only the last selected collector is remembered in browser storage. Dark mode is the default; changing it lasts for the current page session.
 
 Select a card's picture to view or edit details, choose a collector to transfer it, or add front and back photos. The Value section totals the selected person's manually entered USD estimates. Its history records changes to the total, including cards added, removed, or transferred. Cards without a value are excluded. This is not live market data or a measure of investment performance. Photos are reduced in size before upload. The app refreshes the collection periodically; if a card has changed elsewhere, an edit or deletion is rejected instead of overwriting it.
 

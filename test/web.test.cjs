@@ -113,7 +113,7 @@ function createPage(getUserMedia, options = {}) {
       .map((name) => [name, { value: '' }]),
   );
   form.reset = () => { for (const field of Object.values(form.elements)) field.value = ''; };
-  let dark = false;
+  let dark = true;
   const document = {
     hidden: false,
     body: { classList: { toggle() { dark = !dark; return dark; } } },
@@ -322,11 +322,17 @@ test('late camera permission is released after closing the dialog', async () => 
   assert.equal(stopped, 1);
 });
 
-test('dark mode toggles without storing a device preference', async () => {
+test('dark mode is the default and toggles without storing a device preference', async () => {
+  const html = fs.readFileSync(new URL('../web/index.html', `file://${__filename}`), 'utf8');
+  assert.match(html, /<body class="dark">/);
+  assert.match(html, /aria-label="Dark mode" aria-pressed="true"/);
   const page = createPage(unusedCamera);
   await settle();
   page.element('theme-toggle').handlers.click();
-  assert.equal(page.element('theme-toggle').textContent, 'Light mode');
+  assert.equal(page.element('theme-toggle')['aria-pressed'], 'false');
+  assert.equal(page.element('theme-toggle').title, 'Switch to dark mode');
+  page.element('theme-toggle').handlers.click();
   assert.equal(page.element('theme-toggle')['aria-pressed'], 'true');
+  assert.equal(page.element('theme-toggle').title, 'Switch to light mode');
   assert.equal(page.saved.size, 0);
 });

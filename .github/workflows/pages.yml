@@ -37,7 +37,7 @@ jobs:
       - run: node --test api/test/domain.test.js test/web.test.cjs
       - run: node --check web/app.js
       - run: node --check api/src/server.js
-      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f api/supabase/schema.sql -f api/test/schema.test.sql
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "create role service_role bypassrls" -f api/supabase/schema.sql -f api/test/schema.test.sql
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

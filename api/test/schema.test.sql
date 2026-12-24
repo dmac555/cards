@@ -1,5 +1,23 @@
 begin;
 
+do $$
+begin
+  if not has_schema_privilege('service_role', 'public', 'USAGE')
+     or not has_table_privilege('service_role', 'public.cards', 'SELECT')
+     or not has_table_privilege('service_role', 'public.cards', 'INSERT')
+     or not has_table_privilege('service_role', 'public.cards', 'UPDATE')
+     or not has_table_privilege('service_role', 'public.cards', 'DELETE')
+     or not has_table_privilege('service_role', 'public.portfolio_events', 'SELECT')
+     or not has_table_privilege('service_role', 'public.portfolio_events', 'INSERT')
+     or not has_sequence_privilege('service_role', 'public.portfolio_events_id_seq', 'USAGE')
+     or not has_sequence_privilege('service_role', 'public.portfolio_events_id_seq', 'SELECT') then
+    raise exception 'Backend service role is missing required privileges';
+  end if;
+end;
+$$;
+
+set local role service_role;
+
 insert into public.cards (id, owner, sport, player, manual_value_cents, photo, back_photo)
 values ('11111111-1111-4111-8111-111111111111', 'David', 'Basketball', 'Player', 1025,
         'data:image/jpeg;base64,cGhvdG8=', 'data:image/jpeg;base64,YmFjaw==');
@@ -28,6 +46,8 @@ end;
 $$;
 
 delete from public.cards where id = '11111111-1111-4111-8111-111111111111';
+
+reset role;
 
 do $$
 begin

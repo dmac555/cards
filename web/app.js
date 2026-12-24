@@ -5,7 +5,7 @@ const apiUrl = String(window.CARD_API_URL || '').replace(/\/+$/, '');
 let cameraStream = null;
 let cameraRequest = 0;
 const photos = { front: { blob: null, url: '' }, back: { blob: null, url: '' } };
-const owners = ['David', 'Ezra', 'Elijah'];
+const owners = ['David', 'Elijah', 'Ezra'];
 const state = {
   owner: 'David',
   cards: [],
@@ -375,8 +375,9 @@ $('new-card').addEventListener('click', () => openCard(null));
 $('filter').addEventListener('input', renderCards);
 $('theme-toggle').addEventListener('click', () => {
   const dark = document.body.classList.toggle('dark');
-  $('theme-toggle').textContent = dark ? 'Light mode' : 'Dark mode';
   $('theme-toggle').setAttribute('aria-pressed', String(dark));
+  $('theme-toggle').setAttribute('title', dark ? 'Switch to light mode' : 'Switch to dark mode');
+  $('theme-color').setAttribute('content', dark ? '#111827' : '#ffffff');
 });
 $('close-dialog').addEventListener('click', () => $('card-dialog').close());
 $('cancel-dialog').addEventListener('click', () => $('card-dialog').close());

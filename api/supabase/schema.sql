@@ -81,5 +81,12 @@ create trigger cards_portfolio_history
 after insert or update or delete on public.cards
 for each row execute function public.record_portfolio_change();
 
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.cards to service_role;
+grant select, insert on public.portfolio_events to service_role;
+grant usage, select on sequence public.portfolio_events_id_seq to service_role;
+grant execute on function public.increment_card_version() to service_role;
+grant execute on function public.record_portfolio_change() to service_role;
+
 -- No anon/authenticated policies are created. The API's server-only service-role
 -- key bypasses RLS; never put that key in the frontend.

@@ -3,19 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" id="theme-color" content="#111827">
   <title>Card Cabinet</title>
   <link rel="stylesheet" href="src/styles.css">
   <script src="config.js" defer></script>
   <script src="app.js" defer></script>
 </head>
-<body>
+<body class="dark">
   <main class="app-shell">
     <header class="topbar">
       <a class="brand" href="#"><span class="brand-mark">CC</span><span>Card Cabinet<small>MACMOYLE FAMILY COLLECTION</small></span></a>
       <div class="topbar-right">
-        <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">Dark mode</button>
-        <label class="owner-picker"><span>COLLECTOR</span><select id="owner"><option>David</option><option>Ezra</option><option>Elijah</option></select></label>
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Dark mode" aria-pressed="true" title="Switch to light mode">
+          <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>
+          <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"></path></svg>
+        </button>
+        <label class="owner-picker"><select id="owner" aria-label="Collector"><option>David</option><option>Elijah</option><option>Ezra</option></select></label>
       </div>
     </header>
     <div class="page-heading">
@@ -90,7 +93,7 @@
       <div class="form-row"><label>Parallel<input name="parallel" maxlength="80" placeholder="Silver"></label><label>Grade<input name="grade" maxlength="40" placeholder="Raw / PSA 10"></label></div>
       <label>Manual value (USD)<input name="manualValue" type="number" min="0" max="1000000000" step="0.01" placeholder="Optional"></label>
       <p class="field-hint" id="value-field-hint">Enter your own estimate; this is not a live market price.</p>
-      <label>Collector<select name="collector"><option>David</option><option>Ezra</option><option>Elijah</option></select></label>
+      <label>Collector<select name="collector"><option>David</option><option>Elijah</option><option>Ezra</option></select></label>
       <label>Notes<textarea name="notes" maxlength="500" rows="2" placeholder="Anything special about this card?"></textarea></label>
       <div class="modal-actions"><button type="button" class="button button-outline" id="cancel-dialog">Cancel</button><button class="button button-dark" id="save-card">Save card</button></div>
     </form>

@@ -10,7 +10,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-width: 320px; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .5; }
@@ -37,7 +37,10 @@ h1 { margin: 0; font-size: clamp(30px, 4vw, 42px); letter-spacing: -.04em; }
 .button-dark, .button-light { background: var(--blue); color: #fff; }
 .button-dark:hover:not(:disabled), .button-light:hover:not(:disabled) { background: #0043d1; }
 .button-outline { border: 1px solid #d5dce5; background: #fff; color: #0a0b0d; }
-.theme-toggle { padding: 8px 12px; border: 1px solid #d5dce5; border-radius: 50px; background: transparent; color: inherit; font-size: 12px; white-space: nowrap; }
+.theme-toggle { display: grid; place-items: center; width: 40px; height: 40px; padding: 9px; border: 1px solid var(--border); border-radius: 50%; background: transparent; color: inherit; }
+.theme-toggle svg { width: 20px; height: 20px; }
+.theme-toggle .theme-sun, body.dark .theme-toggle .theme-moon { display: none; }
+body.dark .theme-toggle .theme-sun { display: block; }
 .privacy-banner { display: flex; gap: 12px; align-items: center; margin-bottom: 32px; padding: 14px 16px; border: 1px solid #d8e5ff; border-radius: 12px; background: #f0f6ff; color: #274c91; }
 .privacy-banner p { margin: 0; font-size: 13px; line-height: 1.5; }
 .shield { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #dce9ff; text-align: center; line-height: 22px; font-weight: 700; }
@@ -132,7 +135,7 @@ dialog.modal::backdrop { background: #0a0b0d99; }
 .card-form input, .card-form select, .card-form textarea { min-width: 0; padding: 10px 12px; border: 1px solid #d5dce5; border-radius: 8px; background: #fff; color: #0a0b0d; font-size: 14px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .modal-actions { display: flex; justify-content: end; gap: 8px; margin-top: 8px; }
-body.dark { color: #e8edf5; background: #111827; --muted: #b6c1d1; --border: #354052; --blue: #8ab2ff; }
+body.dark { color-scheme: dark; color: #e8edf5; background: #111827; --muted: #b6c1d1; --border: #354052; --blue: #8ab2ff; }
 body.dark .brand, body.dark .owner-picker select, body.dark .card-title-row h3 { color: #e8edf5; }
 body.dark .collection-card, body.dark dialog.modal, body.dark .button-outline, body.dark .card-form input,
 body.dark .card-form select, body.dark .card-form textarea, body.dark .search-box input, body.dark .photo-panel select { background: #202b3c; color: #e8edf5; }

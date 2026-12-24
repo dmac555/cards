@@ -151,17 +151,26 @@ function renderCards() {
     const id = escapeHtml(card.id);
     const initials = String(card.player || '').split(/\s+/).map((part) => part[0] || '').join('').slice(0, 2);
     const photo = savedPhoto(card);
+    const backPhoto = savedPhoto(card, 'back');
     return `<article class="collection-card">
       <button type="button" class="card-cover ${card.sport === 'Basketball' ? 'basketball' : ''}" data-action="edit" data-id="${id}" aria-label="View details for ${escapeHtml(title(card))}">
-        ${photo ? `<img class="card-photo" src="${escapeHtml(photo)}" alt="">` : `
+        ${photo || backPhoto ? `<span class="card-photos">
+          ${photo ? `<img class="card-photo" src="${escapeHtml(photo)}" alt="">` : '<span class="card-photo-placeholder">Front not added</span>'}
+          ${backPhoto ? `<img class="card-photo" src="${escapeHtml(backPhoto)}" alt="">` : ''}
+        </span>` : `
         <span class="sport-tag">${escapeHtml(card.sport)}</span><span class="cover-year">${escapeHtml(card.year || '—')}</span>
         <span class="cover-initials">${escapeHtml(initials || 'CC')}</span>
         <span class="cover-name">${escapeHtml(card.player)}<small>${escapeHtml(card.setName || 'Card set')} ${card.cardNumber ? `· #${escapeHtml(card.cardNumber)}` : ''}</small></span>`}
       </button>
       <div class="card-content">
-        <div class="card-title-row"><h3>${escapeHtml(title(card))}</h3><div class="title-actions"><button class="pin-button" data-action="pin" data-id="${id}" aria-pressed="${Boolean(card.pinned)}" aria-label="${card.pinned ? 'Unpin' : 'Pin'} ${escapeHtml(title(card))}">${card.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div></div>
-        ${card.grade ? `<p class="card-meta">${escapeHtml(card.grade)}</p>` : ''}
-        ${card.manualValueCents == null ? '' : `<p class="card-meta">Your value: ${escapeHtml(formatValue(card.manualValueCents))}</p>`}
+        <div class="card-title-row">
+          <button type="button" class="card-info" data-action="edit" data-id="${id}" aria-label="View details for ${escapeHtml(title(card))}">
+            <span class="card-title" role="heading" aria-level="3">${escapeHtml(title(card))}</span>
+            ${card.grade ? `<span class="card-meta">${escapeHtml(card.grade)}</span>` : ''}
+            ${card.manualValueCents == null ? '' : `<span class="card-meta">Your value: ${escapeHtml(formatValue(card.manualValueCents))}</span>`}
+          </button>
+          <div class="title-actions"><button class="pin-button" data-action="pin" data-id="${id}" aria-pressed="${Boolean(card.pinned)}" aria-label="${card.pinned ? 'Unpin' : 'Pin'} ${escapeHtml(title(card))}">${card.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div>
+        </div>
         <div class="card-actions">
           <a class="ebay-search-link" href="${escapeHtml(ebaySearchUrl(card))}" target="_blank" rel="noopener noreferrer">Find on eBay ↗</a>
           <button class="remove-button" data-action="remove" data-id="${id}">Remove</button>

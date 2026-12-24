@@ -64,42 +64,46 @@
   </main>
   <dialog id="card-dialog" class="modal">
     <div class="modal-heading"><div><p class="eyebrow">YOUR COLLECTION</p><h2 id="dialog-title">New card</h2></div><button id="close-dialog" type="button" aria-label="Close dialog">×</button></div>
-    <div class="photo-panel">
-      <label>Photo side <select id="photo-side"><option value="front">Front</option><option value="back">Back</option></select></label>
-      <button type="button" class="button button-outline" id="open-camera">📷 Open camera</button>
-      <label class="upload-area"><span id="photo-name">Or choose a photo</span><input type="file" id="photo" accept="image/jpeg,image/png,image/webp,image/gif"></label>
-      <button type="button" class="button button-outline" id="identify" disabled>Suggest details</button>
-    </div>
-    <div id="camera-panel" class="camera-panel" hidden>
-      <div class="camera-view">
-        <video id="camera-video" autoplay playsinline muted></video>
-        <div class="camera-frame" id="camera-frame" aria-hidden="true"></div>
-        <button type="button" class="camera-close" id="close-camera">Close camera</button>
-        <button type="button" class="camera-capture" id="capture-photo">Take photo</button>
+    <div class="modal-body">
+      <div class="photo-panel">
+        <label>Photo side <select id="photo-side"><option value="front">Front</option><option value="back">Back</option></select></label>
+        <button type="button" class="button button-outline" id="open-camera">📷 Open camera</button>
+        <label class="upload-area"><span id="photo-name">Or choose a photo</span><input type="file" id="photo" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+        <button type="button" class="button button-outline" id="identify" disabled>Suggest details</button>
       </div>
+      <div id="camera-panel" class="camera-panel" hidden>
+        <div class="camera-view">
+          <video id="camera-video" autoplay playsinline muted></video>
+          <div class="camera-frame" id="camera-frame" aria-hidden="true"></div>
+          <button type="button" class="camera-close" id="close-camera">Close camera</button>
+          <button type="button" class="camera-capture" id="capture-photo">Take photo</button>
+        </div>
+      </div>
+      <div class="photo-previews">
+        <div><span>Front</span><img id="photo-preview" class="photo-preview" alt="Front of card" hidden></div>
+        <div><span>Back</span><img id="back-photo-preview" class="photo-preview" alt="Back of card" hidden></div>
+      </div>
+      <p class="field-hint">Choose Front or Back before taking or uploading a photo. Suggest details sends the front photo to the configured identification service.</p>
+      <p class="field-hint" id="photo-hint">Photo suggestions need a separately configured identification service. You can enter details manually.</p>
+      <form class="card-form" id="card-form">
+        <label>Sport<select name="sport" required><option value="">Choose a sport</option><option>Baseball</option><option>Basketball</option></select></label>
+        <label>Player<input name="player" required maxlength="120" placeholder="Player name"></label>
+        <div class="form-row"><label>Year<input name="year" maxlength="12" placeholder="2024"></label><label>Card number<input name="cardNumber" maxlength="40" placeholder="125"></label></div>
+        <label>Set<input name="setName" maxlength="120" placeholder="Topps Series 1"></label>
+        <div class="form-row"><label>Parallel / Refractor<input name="parallel" maxlength="80" placeholder="Silver"></label><label>Grade<input name="grade" maxlength="40" placeholder="Raw / PSA 10"></label></div>
+        <div class="numbered-row"><label>Numbered<input name="serialNumber" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" placeholder="Number"></label><span aria-hidden="true">/</span><label>Out of<input name="serialTotal" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" placeholder="Total"></label></div>
+        <label>Relic<input name="relic" maxlength="120" placeholder="Optional"></label>
+        <label class="checkbox-label"><input name="autograph" type="checkbox"> Autograph</label>
+        <label>Manual value (USD)<input name="manualValue" type="number" min="0" max="1000000000" step="0.01" placeholder="Optional"></label>
+        <p class="field-hint" id="value-field-hint">Enter your own estimate; this is not a live market price.</p>
+        <label>Collector<select name="collector"><option>David</option><option>Elijah</option><option>Ezra</option></select></label>
+        <label>Notes<textarea name="notes" maxlength="500" rows="2" placeholder="Anything special about this card?"></textarea></label>
+      </form>
     </div>
-    <div class="photo-previews">
-      <div><span>Front</span><img id="photo-preview" class="photo-preview" alt="Front of card" hidden></div>
-      <div><span>Back</span><img id="back-photo-preview" class="photo-preview" alt="Back of card" hidden></div>
+    <div class="modal-footer">
+      <p class="field-hint" id="dialog-message" role="status"></p>
+      <div class="modal-actions"><button type="button" class="button button-outline" id="cancel-dialog">Cancel</button><button type="submit" form="card-form" class="button button-dark" id="save-card">Save card</button></div>
     </div>
-    <p class="field-hint">Choose Front or Back before taking or uploading a photo. Suggest details sends the front photo to the configured identification service.</p>
-    <p class="field-hint" id="photo-hint">Photo suggestions need a separately configured identification service. You can enter details manually.</p>
-    <p class="field-hint" id="dialog-message" role="status"></p>
-    <form class="card-form" id="card-form">
-      <label>Sport<select name="sport" required><option value="">Choose a sport</option><option>Baseball</option><option>Basketball</option></select></label>
-      <label>Player<input name="player" required maxlength="120" placeholder="Player name"></label>
-      <div class="form-row"><label>Year<input name="year" maxlength="12" placeholder="2024"></label><label>Card number<input name="cardNumber" maxlength="40" placeholder="125"></label></div>
-      <label>Set<input name="setName" maxlength="120" placeholder="Topps Series 1"></label>
-      <div class="form-row"><label>Parallel / Refractor<input name="parallel" maxlength="80" placeholder="Silver"></label><label>Grade<input name="grade" maxlength="40" placeholder="Raw / PSA 10"></label></div>
-      <div class="numbered-row"><label>Numbered<input name="serialNumber" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" placeholder="Number"></label><span aria-hidden="true">/</span><label>Out of<input name="serialTotal" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" placeholder="Total"></label></div>
-      <label>Relic<input name="relic" maxlength="120" placeholder="Optional"></label>
-      <label class="checkbox-label"><input name="autograph" type="checkbox"> Autograph</label>
-      <label>Manual value (USD)<input name="manualValue" type="number" min="0" max="1000000000" step="0.01" placeholder="Optional"></label>
-      <p class="field-hint" id="value-field-hint">Enter your own estimate; this is not a live market price.</p>
-      <label>Collector<select name="collector"><option>David</option><option>Elijah</option><option>Ezra</option></select></label>
-      <label>Notes<textarea name="notes" maxlength="500" rows="2" placeholder="Anything special about this card?"></textarea></label>
-      <div class="modal-actions"><button type="button" class="button button-outline" id="cancel-dialog">Cancel</button><button class="button button-dark" id="save-card">Save card</button></div>
-    </form>
   </dialog>
 </body>
 </html>

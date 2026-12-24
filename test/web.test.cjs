@@ -225,7 +225,8 @@ test('front and back photos and values are shared, and transferring keeps the ca
   const secondDevice = createPage(unusedCamera, { backend });
   await settle();
   const markup = secondDevice.element('cards').innerHTML;
-  assert.match(markup, /class="card-photo"/);
+  assert.match(markup, /photo\/front\?version=1[\s\S]*photo\/back\?version=1/);
+  assert.match(markup, /<button type="button" class="card-info" data-action="edit"/);
   assert.doesNotMatch(markup, /Details not added/);
   assert.match(markup, /www\.ebay\.com\/sch\/i\.html/);
   secondDevice.click('edit', card.id);
@@ -246,6 +247,20 @@ test('front and back photos and values are shared, and transferring keeps the ca
   await settle();
   assert.equal(reloaded.element('owner').value, 'Elijah');
   assert.match(reloaded.element('cards').innerHTML, /Jalen Brunson/);
+});
+
+test('a back-only photo is visible beside a front placeholder', async () => {
+  const backend = createBackend();
+  const id = '11111111-1111-4111-8111-111111111111';
+  backend.cards.set(id, {
+    id, owner: 'David', sport: 'Baseball', player: 'Player', version: 1,
+    backPhoto: 'data:image/jpeg;base64,YmFjaw==',
+  });
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  assert.match(page.element('cards').innerHTML, /Front not added[\s\S]*photo\/back\?version=1/);
+  page.click('edit', id);
+  assert.equal(page.element('card-dialog').open, true);
 });
 
 test('manual values total multiple cards and persist their history', async () => {

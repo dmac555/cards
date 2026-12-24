@@ -40,8 +40,8 @@ if (providersRequested && process.env.PUBLIC_PROVIDER_APIS_ACK !== providersAck)
 const sharedEnabled = sharedRequested;
 const publicProviderApisEnabled = providersRequested;
 const soldSalesEnabled = publicProviderApisEnabled
-  && Boolean(process.env.THE_CARD_API_KEY)
-  && process.env.THE_CARD_API_STORAGE_ACK === salesStorageAck;
+  && Boolean(process.env.THE_CARD_API_KEY);
+const soldHistoryEnabled = soldSalesEnabled && process.env.THE_CARD_API_STORAGE_ACK === salesStorageAck;
 const supabase = sharedEnabled
   ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -234,8 +234,9 @@ app.post('/api/pricing/search', async (request, response, next) => {
 });
 
 app.post('/api/sales/search', async (request, response, next) => {
+  response.set('Cache-Control', 'no-store');
   if (!soldSalesEnabled) {
-    return response.status(503).json({ error: 'Completed-sale data is not configured with a plan that permits persistent storage.' });
+    return response.status(503).json({ error: 'Completed-sale data is not configured.' });
   }
   const query = buildSearchQuery(request.body);
   if (query.length < 4) return response.status(400).json({ error: 'Enter at least four characters to search sold cards.' });
@@ -259,6 +260,7 @@ app.post('/api/sales/search', async (request, response, next) => {
     response.json({
       ...confirmedSaleAverage(data.data),
       priceType: 'confirmed_ebay_sales',
+      historyStorageAllowed: soldHistoryEnabled,
       note: 'Aggregate of third-party eBay completed-sale title matches with confirmed paid prices only. Matches may include similar cards.',
       checkedAt: new Date().toISOString(),
     });

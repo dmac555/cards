@@ -136,7 +136,7 @@ function renderCards() {
         ${historyMarkup(card.priceHistory, 'ASKING-PRICE SNAPSHOTS', 'averageAsk')}
         ${historyMarkup(card.soldHistory, 'CONFIRMED EBAY SOLD-PRICE SNAPSHOTS', 'averageSold')}
         ${ask ? `<div class="listing-results"><p class="asking-average">${ask.listings.length ? `Current asking-price average: <strong>${escapeHtml(money(ask.averageAsk, ask.currency))}</strong>` : 'No current listings found.'}</p>${listingMarkup(ask.listings.slice(0, 5))}</div>` : ''}
-        ${sold ? `<div class="listing-results"><p class="asking-average">${sold.averageSaleCount ? `Average of ${escapeHtml(sold.averageSaleCount)} confirmed eBay sales: <strong>${escapeHtml(money(sold.averageSold, sold.currency))}</strong>` : 'No confirmed eBay sales found.'}</p><p class="history-note">The Card API title matches may include similar cards. Excludes shipping and tax.</p></div>` : ''}
+        ${sold ? `<div class="listing-results"><p class="asking-average">${sold.averageSaleCount ? `Average of ${escapeHtml(sold.averageSaleCount)} confirmed eBay sales: <strong>${escapeHtml(money(sold.averageSold, sold.currency))}</strong>` : 'No confirmed eBay sales found.'}</p><p class="history-note">The Card API title matches may include similar cards. Excludes shipping and tax.${sold.historyStorageAllowed === true ? '' : ' This result is temporary and is not saved to price history.'}</p></div>` : ''}
         <div class="card-actions">
           <button class="refresh-button" data-action="asking" data-id="${id}">↻ Refresh asking prices</button>
           <button class="sold-refresh-button" data-action="sold" data-id="${id}">↻ Refresh sold comps</button>
@@ -269,7 +269,8 @@ async function refreshCard(card, type) {
     parallel: card.parallel, grade: card.grade, sport: card.sport,
   }));
   const value = asking ? data.averageAsk : data.averageSold;
-  if (value !== null && typeof value === 'number' && Number.isFinite(value)) {
+  if ((asking || data.historyStorageAllowed === true)
+      && value !== null && typeof value === 'number' && Number.isFinite(value)) {
     const snapshot = asking
       ? { checkedAt: data.checkedAt, averageAsk: value, currency: data.currency, listingCount: data.averageListingCount }
       : { checkedAt: data.checkedAt, averageSold: value, currency: data.currency, saleCount: data.averageSaleCount };

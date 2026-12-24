@@ -66,12 +66,12 @@ h1 { margin: 0; font-size: clamp(30px, 4vw, 42px); letter-spacing: -.04em; }
 .card-title-row { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
 .card-title-row h3 { margin: 0; font-size: 14px; line-height: 1.4; }
 .title-actions { display: flex; align-items: center; gap: 5px; flex: none; }
-.pin-button, .more-button, .refresh-button, .sold-refresh-button, .remove-button { border: 0; background: none; }
+.pin-button, .more-button, .remove-button { border: 0; background: none; }
 .pin-button { padding: 2px; color: var(--blue); font-size: 12px; font-weight: 700; }
 .more-button { padding: 2px 3px; color: var(--muted); font-size: 13px; }
 .card-meta { margin: 7px 0 14px; color: var(--muted); font-size: 12px; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; border-top: 1px solid var(--border); padding-top: 12px; }
-.refresh-button, .sold-refresh-button { padding: 0; color: var(--blue); font-size: 11px; font-weight: 600; }
+.ebay-search-link { color: var(--blue); font-size: 11px; font-weight: 600; text-decoration: none; }
 .remove-button { margin-left: auto; padding: 0; color: #8e4545; font-size: 11px; }
 .history-list, .listing-results { border-top: 1px solid var(--border); padding: 10px 0; }
 .history-list > p { margin: 0 0 6px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
@@ -100,12 +100,16 @@ dialog.modal::backdrop { background: #0a0b0d99; }
 .modal-heading h2 { margin: 0; font-size: 25px; }
 .modal-heading > button { border: 0; background: none; color: var(--muted); font-size: 26px; }
 .photo-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; }
-.photo-panel .button, .camera-actions .button { padding: 10px 14px; font-size: 12px; }
+.photo-panel .button { padding: 10px 14px; font-size: 12px; }
 .upload-area { position: relative; overflow: hidden; padding: 10px 14px; border: 1px solid #d5dce5; border-radius: 50px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .upload-area input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .camera-panel { margin-top: 12px; }
-.camera-panel video { display: block; width: 100%; max-height: 300px; border-radius: 12px; background: #0a0b0d; object-fit: contain; }
-.camera-actions { display: flex; gap: 8px; margin-top: 10px; }
+.camera-view { position: relative; width: min(100%, 360px, 45vh); aspect-ratio: 3 / 4; margin: auto; overflow: hidden; border-radius: 12px; background: #0a0b0d; }
+.camera-view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.camera-frame { position: absolute; top: 45%; left: 50%; height: 65%; max-width: 76%; aspect-ratio: 5 / 7; transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: 8px; box-shadow: 0 0 0 999px #0005; pointer-events: none; }
+.camera-capture, .camera-close { position: absolute; border: 0; border-radius: 50px; font-weight: 700; }
+.camera-capture { bottom: 14px; left: 50%; transform: translateX(-50%); padding: 11px 22px; background: #fff; color: #0a0b0d; }
+.camera-close { top: 10px; right: 10px; padding: 8px 12px; background: #000a; color: #fff; font-size: 12px; }
 .photo-preview { display: block; max-width: 100%; max-height: 220px; margin-top: 12px; border-radius: 10px; }
 .field-hint { margin: 10px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .card-form { display: grid; gap: 12px; margin-top: 16px; }

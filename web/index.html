@@ -42,13 +42,14 @@
       <div id="cards" class="card-grid"></div>
     </section>
     <section class="market-section">
-      <div><p class="eyebrow">THE MARKET, RIGHT NOW</p><h2>Looking for a card?</h2><p>Current eBay asking prices are not completed sales.</p></div>
-      <form class="market-search" id="market-form">
-        <input id="market-query" required placeholder="Player, year, set, card #" aria-label="Search eBay listings">
-        <button class="button button-light" id="market-button" disabled>Search eBay ↗</button>
+      <div><p class="eyebrow">THE MARKET, RIGHT NOW</p><h2>Looking for a card?</h2><p>Search eBay for Buy It Now listings, sorted by price plus shipping.</p></div>
+      <form class="market-search" action="https://www.ebay.com/sch/i.html" method="get" target="_blank" rel="noopener noreferrer">
+        <input name="_nkw" required placeholder="Player, year, set, card #" aria-label="Search eBay listings">
+        <input type="hidden" name="LH_BIN" value="1">
+        <input type="hidden" name="_sop" value="15">
+        <button class="button button-light">Search eBay ↗</button>
       </form>
-      <p class="market-footnote" id="market-hint">Live prices need a separately configured API and eBay credentials.</p>
-      <div id="market-results" class="market-results" hidden></div>
+      <p class="market-footnote">Listings may be different variants. Check the card, shipping, and taxes on eBay.</p>
     </section>
     <footer class="footer"><span>CARD CABINET <i>✳</i> MADE FOR THE LOVE OF THE GAME</span><span>ASKING PRICES ARE NOT SOLD PRICES</span></footer>
   </main>
@@ -60,15 +61,19 @@
       <button type="button" class="button button-outline" id="identify" disabled>Suggest details</button>
     </div>
     <div id="camera-panel" class="camera-panel" hidden>
-      <video id="camera-video" autoplay playsinline muted></video>
-      <div class="camera-actions"><button type="button" class="button button-dark" id="capture-photo">Take photo</button><button type="button" class="button button-outline" id="close-camera">Close camera</button></div>
+      <div class="camera-view">
+        <video id="camera-video" autoplay playsinline muted></video>
+        <div class="camera-frame" id="camera-frame" aria-hidden="true"></div>
+        <button type="button" class="camera-close" id="close-camera">Close camera</button>
+        <button type="button" class="camera-capture" id="capture-photo">Take photo</button>
+      </div>
     </div>
     <img id="photo-preview" class="photo-preview" alt="Temporary card photo preview" hidden>
-    <p class="field-hint">Camera photos stay in this page's memory, not your camera roll. If you request suggestions, the photo is sent to the identification service.</p>
-    <p class="field-hint" id="photo-hint">Photo suggestions need a separately configured API and Gemini key. You can enter details manually.</p>
+    <p class="field-hint">Place one card inside the frame. Camera photos stay in this page's memory, not your camera roll. If you request suggestions, the photo is sent to the configured identification service.</p>
+    <p class="field-hint" id="photo-hint">Photo suggestions need a separately configured identification service. You can enter details manually.</p>
     <p class="field-hint" id="dialog-message" role="status"></p>
     <form class="card-form" id="card-form">
-      <label>Sport<select name="sport"><option>Baseball</option><option>Basketball</option></select></label>
+      <label>Sport<select name="sport" required><option value="">Choose a sport</option><option>Baseball</option><option>Basketball</option></select></label>
       <label>Player<input name="player" required maxlength="120" placeholder="Player name"></label>
       <div class="form-row"><label>Year<input name="year" maxlength="12" placeholder="2024"></label><label>Card number<input name="cardNumber" maxlength="40" placeholder="125"></label></div>
       <label>Set<input name="setName" maxlength="120" placeholder="Topps Series 1"></label>

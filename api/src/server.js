@@ -3,7 +3,7 @@ import cors from 'cors';
 import express from 'express';
 import multer from 'multer';
 import { createClient } from '@supabase/supabase-js';
-import { averageAskingPrice, confirmedSaleAverage, InputError, OWNERS, SPORTS, toCard, validateCard } from './domain.js';
+import { averageAskingPrice, cardSightSuggestion, confirmedSaleAverage, InputError, OWNERS, SPORTS, toCard, validateCard } from './domain.js';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -62,7 +62,7 @@ app.use(express.json({ limit: '256kb' }));
 app.get('/api/status', (_request, response) => {
   response.json({
     sharedCollectionsEnabled: sharedEnabled,
-    identificationAvailable: publicProviderApisEnabled && Boolean(process.env.GEMINI_API_KEY),
+    identificationAvailable: publicProviderApisEnabled && Boolean(process.env.CARDSIGHT_API_KEY || process.env.GEMINI_API_KEY),
     pricingAvailable: publicProviderApisEnabled && Boolean(process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET),
     soldSalesAvailable: soldSalesEnabled,
     notice: [
@@ -129,15 +129,36 @@ app.delete('/api/cards/:id', async (request, response, next) => {
 
 app.post('/api/identify', (request, response, next) => {
   if (!publicProviderApisEnabled) {
-    return response.status(503).json({ error: 'Public provider APIs are disabled. The photo was not forwarded to Gemini.' });
+    return response.status(503).json({ error: 'Public provider APIs are disabled. The photo was not forwarded.' });
   }
-  if (!process.env.GEMINI_API_KEY) {
+  if (!process.env.CARDSIGHT_API_KEY && !process.env.GEMINI_API_KEY) {
     return response.status(503).json({ error: 'Photo suggestions are not configured. Enter the card details manually.' });
   }
   upload.single('photo')(request, response, next);
 }, async (request, response, next) => {
   if (!request.file) return response.status(400).json({ error: 'Choose a card photo first.' });
   try {
+    if (process.env.CARDSIGHT_API_KEY) {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(request.file.mimetype)) {
+        return response.status(400).json({ error: 'CardSight needs a JPG, PNG, or WEBP photo.' });
+      }
+      const sport = request.body.sport;
+      if (sport && !SPORTS.includes(sport)) return response.status(400).json({ error: 'Choose Baseball or Basketball.' });
+      const endpoint = `https://api.cardsight.ai/v1/identify/card${sport ? `/${sport.toLowerCase()}` : ''}`;
+      const form = new FormData();
+      const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[request.file.mimetype];
+      form.append('image', new Blob([request.file.buffer], { type: request.file.mimetype }), `card-photo.${extension}`);
+      const upstream = await fetch(endpoint, { method: 'POST', headers: { 'X-Api-Key': process.env.CARDSIGHT_API_KEY }, body: form });
+      const data = await upstream.json();
+      if (!upstream.ok) {
+        return response.status(502).json({ error: `CardSight identification failed (${upstream.status}). Check the API key and usage limits.` });
+      }
+      try {
+        return response.json(cardSightSuggestion(data, sport));
+      } catch (error) {
+        return response.status(422).json({ error: error.message });
+      }
+    }
     const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
     const upstream = await fetch(endpoint, {
       method: 'POST',

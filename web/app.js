@@ -2,7 +2,6 @@
 
 const $ = (id) => document.getElementById(id);
 const apiUrl = String(window.CARD_API_URL || '').replace(/\/+$/, '');
-const sessionCards = { David: [], Ezra: [], Elijah: [] };
 let cameraStream = null;
 let cameraRequest = 0;
 let photoBlob = null;
@@ -13,11 +12,8 @@ const state = {
   shared: false,
   ready: false,
   busy: false,
-  pricing: false,
-  sales: false,
   identify: false,
   editing: null,
-  results: {},
 };
 const fields = ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes'];
 
@@ -25,24 +21,6 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[char]);
-}
-
-function safeUrl(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' ? url.href : '';
-  } catch {
-    return '';
-  }
-}
-
-function money(value, currency) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(value);
-  } catch {
-    return `${value.toFixed(2)} ${currency}`;
-  }
 }
 
 function title(card) {
@@ -67,10 +45,8 @@ function setBusy(value) {
   $('open-camera').disabled = value;
   $('capture-photo').disabled = value || !cameraStream;
   $('close-camera').disabled = value;
-  $('market-button').disabled = value || !state.pricing;
   document.querySelectorAll('.card-grid button').forEach((button) => {
-    const action = button.dataset.action;
-    button.disabled = value || (action === 'asking' && !state.pricing) || (action === 'sold' && !state.sales);
+    button.disabled = value;
   });
 }
 
@@ -91,18 +67,12 @@ function jsonOptions(method, body) {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
-function historyMarkup(history, label, amount) {
-  if (!history?.length) return '';
-  return `<div class="history-list"><p>${escapeHtml(label)}</p>${history.slice(-4).reverse().map((entry) =>
-    `<div><span>${escapeHtml(new Date(entry.checkedAt).toLocaleDateString())}</span><strong>${escapeHtml(money(entry[amount], entry.currency))}</strong></div>`).join('')}</div>`;
-}
-
-function listingMarkup(listings) {
-  return listings.map((listing) => {
-    const url = safeUrl(listing.url);
-    const content = `<span>${escapeHtml(listing.title)}</span><strong>${escapeHtml(money(listing.price, listing.currency))}</strong>`;
-    return url ? `<a class="listing-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${content}</a>` : `<div class="listing-link">${content}</div>`;
-  }).join('');
+function ebaySearchUrl(card) {
+  const url = new URL('https://www.ebay.com/sch/i.html');
+  url.searchParams.set('_nkw', [card.year, card.setName, card.player, card.cardNumber, card.parallel, card.grade].filter(Boolean).join(' '));
+  url.searchParams.set('LH_BIN', '1');
+  url.searchParams.set('_sop', '15');
+  return url.href;
 }
 
 function renderCards() {
@@ -121,9 +91,6 @@ function renderCards() {
   function cardMarkup(card) {
     const id = escapeHtml(card.id);
     const initials = String(card.player || '').split(/\s+/).map((part) => part[0] || '').join('').slice(0, 2);
-    const result = state.results[card.id] || {};
-    const ask = result.ask;
-    const sold = result.sold;
     return `<article class="collection-card">
       <div class="card-cover ${card.sport === 'Basketball' ? 'basketball' : ''}">
         <span class="sport-tag">${escapeHtml(card.sport)}</span><span class="cover-year">${escapeHtml(card.year || '—')}</span>
@@ -133,13 +100,8 @@ function renderCards() {
       <div class="card-content">
         <div class="card-title-row"><h3>${escapeHtml(title(card))}</h3><div class="title-actions"><button class="pin-button" data-action="pin" data-id="${id}" aria-pressed="${Boolean(card.pinned)}" aria-label="${card.pinned ? 'Unpin' : 'Pin'} ${escapeHtml(title(card))}">${card.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div></div>
         <p class="card-meta">${escapeHtml([card.parallel, card.grade].filter(Boolean).join(' · ') || 'Details not added')}</p>
-        ${historyMarkup(card.priceHistory, 'ASKING-PRICE SNAPSHOTS', 'averageAsk')}
-        ${historyMarkup(card.soldHistory, 'CONFIRMED EBAY SOLD-PRICE SNAPSHOTS', 'averageSold')}
-        ${ask ? `<div class="listing-results"><p class="asking-average">${ask.listings.length ? `Current asking-price average: <strong>${escapeHtml(money(ask.averageAsk, ask.currency))}</strong>` : 'No current listings found.'}</p>${listingMarkup(ask.listings.slice(0, 5))}</div>` : ''}
-        ${sold ? `<div class="listing-results"><p class="asking-average">${sold.averageSaleCount ? `Average of ${escapeHtml(sold.averageSaleCount)} confirmed eBay sales: <strong>${escapeHtml(money(sold.averageSold, sold.currency))}</strong>` : 'No confirmed eBay sales found.'}</p><p class="history-note">The Card API title matches may include similar cards. Excludes shipping and tax.${sold.historyStorageAllowed === true ? '' : ' This result is temporary and is not saved to price history.'}</p></div>` : ''}
         <div class="card-actions">
-          <button class="refresh-button" data-action="asking" data-id="${id}">↻ Refresh asking prices</button>
-          <button class="sold-refresh-button" data-action="sold" data-id="${id}">↻ Refresh sold comps</button>
+          <a class="ebay-search-link" href="${escapeHtml(ebaySearchUrl(card))}" target="_blank" rel="noopener noreferrer">Find on eBay ↗</a>
           <button class="remove-button" data-action="remove" data-id="${id}">Remove</button>
         </div>
       </div>
@@ -151,24 +113,60 @@ function renderCards() {
 }
 
 function showStorageStatus() {
-  $('connection').innerHTML = state.shared ? '<i></i>Shared collection' : '<i></i>Temporary session';
+  $('connection').innerHTML = !state.ready ? '<i></i>Storage unavailable' : state.shared ? '<i></i>Shared collection' : '<i></i>Saved on this device';
   $('connection').classList.toggle('online', state.shared);
-  $('storage-note').textContent = state.shared
-    ? 'Shared collections are on. Without sign-in, anyone who can reach the API can read or change all collections.'
-    : 'Temporary preview only: cards disappear when this page is reloaded or closed. Shared storage is not configured.';
-  $('market-hint').hidden = state.pricing;
+  $('storage-note').textContent = !state.ready
+    ? 'Cards could not be loaded. Saving is disabled until the storage problem is resolved.'
+    : state.shared
+      ? 'Shared collections are on. Without sign-in, anyone who can reach the API can read or change all collections.'
+      : 'Cards and favorites are saved in this browser on this device. They do not sync to other devices and can be lost if browser data is cleared.';
   $('photo-hint').hidden = state.identify;
 }
 
-async function loadCards() {
-  state.results = {};
-  if (state.shared) {
-    const data = await request(`/api/cards?owner=${encodeURIComponent(state.owner)}`);
-    if (!Array.isArray(data.cards)) throw new Error('The online service returned an invalid collection.');
-    state.cards = data.cards;
-  } else {
-    state.cards = sessionCards[state.owner];
+function localKey(owner) {
+  return `card-cabinet.cards.v1.${owner}`;
+}
+
+function readLocalCards(owner) {
+  let saved;
+  try {
+    saved = localStorage.getItem(localKey(owner));
+  } catch {
+    throw new Error('Could not access saved cards in this browser. Check your browser storage settings.');
   }
+  if (saved === null) return [];
+  let cards;
+  try {
+    cards = JSON.parse(saved);
+  } catch {
+    throw new Error('Saved cards could not be read. They have not been overwritten.');
+  }
+  if (!Array.isArray(cards) || cards.some((card) => !card || typeof card !== 'object'
+    || card.owner !== owner || typeof card.id !== 'string' || typeof card.player !== 'string')) {
+    throw new Error('Saved cards have an invalid format. They have not been overwritten.');
+  }
+  return cards;
+}
+
+function writeLocalCards(owner, cards) {
+  try {
+    localStorage.setItem(localKey(owner), JSON.stringify(cards));
+  } catch {
+    throw new Error('Could not save cards in this browser. Check available storage and browser settings.');
+  }
+}
+
+async function loadCards(owner = state.owner) {
+  let cards;
+  if (state.shared) {
+    const data = await request(`/api/cards?owner=${encodeURIComponent(owner)}`);
+    if (!Array.isArray(data.cards)) throw new Error('The online service returned an invalid collection.');
+    cards = data.cards;
+  } else {
+    cards = readLocalCards(owner);
+  }
+  state.owner = owner;
+  state.cards = cards;
   renderCards();
 }
 
@@ -256,29 +254,10 @@ async function storeCard(card) {
   } else {
     if (!card.id) card.id = crypto.randomUUID();
     const exists = state.cards.some((item) => item.id === card.id);
-    state.cards = exists ? state.cards.map((item) => item.id === card.id ? card : item) : [card, ...state.cards];
-    sessionCards[state.owner] = state.cards;
+    const cards = exists ? state.cards.map((item) => item.id === card.id ? card : item) : [card, ...state.cards];
+    writeLocalCards(state.owner, cards);
+    state.cards = cards;
   }
-  renderCards();
-}
-
-async function refreshCard(card, type) {
-  const asking = type === 'asking';
-  const data = await request(asking ? '/api/pricing/search' : '/api/sales/search', jsonOptions('POST', {
-    player: card.player, year: card.year, setName: card.setName, cardNumber: card.cardNumber,
-    parallel: card.parallel, grade: card.grade, sport: card.sport,
-  }));
-  const value = asking ? data.averageAsk : data.averageSold;
-  if ((asking || data.historyStorageAllowed === true)
-      && value !== null && typeof value === 'number' && Number.isFinite(value)) {
-    const snapshot = asking
-      ? { checkedAt: data.checkedAt, averageAsk: value, currency: data.currency, listingCount: data.averageListingCount }
-      : { checkedAt: data.checkedAt, averageSold: value, currency: data.currency, saleCount: data.averageSaleCount };
-    const key = asking ? 'priceHistory' : 'soldHistory';
-    await storeCard({ ...card, [key]: [...(card[key] || []).slice(-499), snapshot] });
-  }
-  state.results[card.id] ||= {};
-  state.results[card.id][asking ? 'ask' : 'sold'] = data;
   renderCards();
 }
 
@@ -309,10 +288,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopCamera();
 });
 $('owner').addEventListener('change', () => perform(async () => {
-  state.owner = $('owner').value;
-  state.cards = [];
-  renderCards();
-  await loadCards();
+  try {
+    await loadCards($('owner').value);
+  } catch (error) {
+    $('owner').value = state.owner;
+    throw error;
+  }
 }));
 $('photo').addEventListener('change', () => {
   const file = $('photo').files[0];
@@ -325,13 +306,24 @@ $('close-camera').addEventListener('click', stopCamera);
 $('capture-photo').addEventListener('click', () => perform(async () => {
   const video = $('camera-video');
   if (!cameraStream || !video.videoWidth || !video.videoHeight) throw new Error('The camera is not ready yet. Please try again.');
+  const view = video.getBoundingClientRect();
+  const frame = $('camera-frame').getBoundingClientRect();
+  if (!view.width || !view.height || !frame.width || !frame.height) throw new Error('The camera frame is not ready yet. Please try again.');
+  const displayScale = Math.max(view.width / video.videoWidth, view.height / video.videoHeight);
+  const left = view.left + (view.width - video.videoWidth * displayScale) / 2;
+  const top = view.top + (view.height - video.videoHeight * displayScale) / 2;
+  const x = Math.max(0, (frame.left - left) / displayScale);
+  const y = Math.max(0, (frame.top - top) / displayScale);
+  const width = Math.min(frame.width / displayScale, video.videoWidth - x);
+  const height = Math.min(frame.height / displayScale, video.videoHeight - y);
+  if (width <= 0 || height <= 0) throw new Error('The camera frame is outside the picture. Please try again.');
   const canvas = document.createElement('canvas');
-  const scale = Math.min(1, 2048 / Math.max(video.videoWidth, video.videoHeight));
-  canvas.width = Math.round(video.videoWidth * scale);
-  canvas.height = Math.round(video.videoHeight * scale);
+  const scale = Math.min(1, 2048 / Math.max(width, height));
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Could not capture a photo on this device.');
-  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  context.drawImage(video, x, y, width, height, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
   if (!blob) throw new Error('Could not capture a photo. Please try again.');
   $('photo').value = '';
@@ -343,12 +335,13 @@ $('identify').addEventListener('click', () => perform(async () => {
   const form = new FormData();
   if (!photoBlob) throw new Error('Take or choose a photo first.');
   form.append('photo', photoBlob, photoBlob.name || 'card.jpg');
+  form.append('sport', $('card-form').elements.sport.value);
   const data = await request('/api/identify', { method: 'POST', body: form });
   if (!data.suggestion || typeof data.suggestion !== 'object') throw new Error('No card suggestion was returned.');
   fields.filter((field) => field !== 'notes').forEach((field) => {
     if (data.suggestion[field]) $('card-form').elements[field].value = data.suggestion[field];
   });
-  $('dialog-message').textContent = 'This is an AI suggestion. Check every field before saving.';
+  $('dialog-message').textContent = data.note || 'This is an AI suggestion. Check every field before saving.';
 }));
 $('card-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -356,6 +349,7 @@ $('card-form').addEventListener('submit', (event) => {
     const card = { ...(state.editing || {}), owner: state.owner };
     fields.forEach((field) => { card[field] = $('card-form').elements[field].value.trim(); });
     if (!card.player) throw new Error('Enter a player name.');
+    if (!['Baseball', 'Basketball'].includes(card.sport)) throw new Error('Choose Baseball or Basketball.');
     card.priceHistory ||= [];
     card.soldHistory ||= [];
     await storeCard(card);
@@ -375,20 +369,11 @@ document.addEventListener('click', (event) => {
       await storeCard({ ...card, pinned: !card.pinned });
     } else if (button.dataset.action === 'remove') {
       if (state.shared) await request(`/api/cards/${encodeURIComponent(card.id)}?owner=${encodeURIComponent(state.owner)}`, { method: 'DELETE' });
-      state.cards = state.cards.filter((item) => item.id !== card.id);
-      if (!state.shared) sessionCards[state.owner] = state.cards;
+      const cards = state.cards.filter((item) => item.id !== card.id);
+      if (!state.shared) writeLocalCards(state.owner, cards);
+      state.cards = cards;
       renderCards();
-    } else {
-      await refreshCard(card, button.dataset.action);
     }
-  });
-});
-$('market-form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  perform(async () => {
-    const data = await request('/api/pricing/search', jsonOptions('POST', { query: $('market-query').value.trim() }));
-    $('market-results').innerHTML = `<p>${data.listings.length ? `Current asking-price average: <strong>${escapeHtml(money(data.averageAsk, data.currency))}</strong>` : 'No current listings found.'}</p>${listingMarkup(data.listings)}`;
-    $('market-results').hidden = false;
   });
 });
 
@@ -396,21 +381,20 @@ async function start() {
   setBusy(true);
   try {
     if (apiUrl) {
-      const status = await request('/api/status');
-      state.shared = Boolean(status.sharedCollectionsEnabled);
-      state.pricing = Boolean(status.pricingAvailable);
-      state.sales = Boolean(status.soldSalesAvailable);
-      state.identify = Boolean(status.identificationAvailable);
-      showMessage('notice', status.notice || '');
+      try {
+        const status = await request('/api/status');
+        state.shared = Boolean(status.sharedCollectionsEnabled);
+        state.identify = Boolean(status.identificationAvailable);
+        showMessage('notice', status.notice || '');
+      } catch (error) {
+        showMessage('error', `Could not connect to the online service: ${error.message}. Cards will be saved only on this device.`);
+      }
     }
     await loadCards();
-  } catch (error) {
-    showMessage('error', `Could not connect to the online service: ${error.message}. Cards in this preview are temporary.`);
-    state.shared = false;
-    state.cards = sessionCards[state.owner];
-    renderCards();
-  } finally {
     state.ready = true;
+  } catch (error) {
+    showMessage('error', error.message || 'Could not load saved cards.');
+  } finally {
     showStorageStatus();
     setBusy(false);
   }

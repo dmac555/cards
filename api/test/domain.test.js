@@ -1,6 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { averageAskingPrice, confirmedSaleAverage, toCard, validateCard } from '../src/domain.js';
+import { averageAskingPrice, cardSightSuggestion, confirmedSaleAverage, toCard, validateCard } from '../src/domain.js';
+
+test('maps CardSight card details without guessing a parallel or sport', () => {
+  const result = cardSightSuggestion({
+    success: true, detectedCount: 1,
+    detections: [{ confidence: 'Medium', card: {
+      name: 'Jalen Brunson', year: '2026', number: 'DR-20', releaseName: 'Topps',
+      setName: 'Drivers', parallelSuggestions: [{ name: 'Gold', confidence: 'Low' }],
+    } }],
+  });
+  assert.deepEqual(result.suggestion, {
+    sport: '', player: 'Jalen Brunson', year: '2026', setName: 'Topps Drivers',
+    cardNumber: 'DR-20', parallel: '', grade: '',
+  });
+  assert.match(result.note, /medium confidence/);
+});
+
+test('rejects CardSight responses with multiple or unidentified cards', () => {
+  assert.throws(() => cardSightSuggestion({ success: true, detectedCount: 2, detections: [{ card: {} }] }), /exactly one card/);
+  assert.throws(() => cardSightSuggestion({ success: true, detections: [{ card: {} }] }), /did not identify/);
+});
 
 test('validates and maps the supported collector and sports fields', () => {
   const saved = validateCard({

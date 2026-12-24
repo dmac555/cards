@@ -9,6 +9,12 @@ function createPage(getUserMedia, api = {}) {
   const elements = new Map();
   const documentHandlers = {};
   const revoked = [];
+  const drawings = [];
+  const saved = api.saved || new Map();
+  const localStorage = api.localStorage || {
+    getItem: (key) => saved.has(key) ? saved.get(key) : null,
+    setItem: (key, value) => saved.set(key, value),
+  };
   function element(id) {
     if (!elements.has(id)) {
       const handlers = {};
@@ -16,6 +22,11 @@ function createPage(getUserMedia, api = {}) {
         id, handlers, value: '', textContent: '', innerHTML: '', hidden: false,
         disabled: false, files: [], dataset: {}, open: false, srcObject: null,
         videoWidth: 1200, videoHeight: 1800,
+        getBoundingClientRect() {
+          return id === 'camera-frame'
+            ? { left: 50, top: 50, width: 200, height: 280 }
+            : { left: 0, top: 0, width: 300, height: 400 };
+        },
         classList: { toggle() {} },
         addEventListener(name, callback) { handlers[name] = callback; },
         removeAttribute(name) { delete this[name]; },
@@ -29,10 +40,10 @@ function createPage(getUserMedia, api = {}) {
   const form = element('card-form');
   form.elements = Object.fromEntries(
     ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes']
-      .map((name) => [name, { value: name === 'sport' ? 'Baseball' : '' }]),
+      .map((name) => [name, { value: '' }]),
   );
   form.reset = () => {
-    for (const [name, field] of Object.entries(form.elements)) field.value = name === 'sport' ? 'Baseball' : '';
+    for (const field of Object.values(form.elements)) field.value = '';
   };
   const document = {
     hidden: false,
@@ -42,7 +53,7 @@ function createPage(getUserMedia, api = {}) {
     createElement(name) {
       assert.equal(name, 'canvas');
       return {
-        getContext: () => ({ drawImage() {} }),
+        getContext: () => ({ drawImage(...args) { drawings.push(args); } }),
         toBlob: (callback) => callback(new Blob(['image'], { type: 'image/jpeg' })),
       };
     },
@@ -53,11 +64,11 @@ function createPage(getUserMedia, api = {}) {
   const context = {
     document, window: { CARD_API_URL: api.url || '' }, navigator: { mediaDevices: { getUserMedia } },
     URL: urls, Blob, FormData, Intl, crypto: webcrypto, confirm: () => true,
-    console, setTimeout, clearTimeout, fetch: api.fetch,
+    console, setTimeout, clearTimeout, fetch: api.fetch, localStorage,
   };
   const source = fs.readFileSync(new URL('../web/app.js', `file://${__filename}`), 'utf8');
   vm.runInNewContext(source, context);
-  return { element, documentHandlers, revoked };
+  return { element, documentHandlers, revoked, drawings, saved };
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -67,6 +78,7 @@ test('pinning a card adds and removes it from the favorites section', async () =
   await settle();
   page.element('add-card').handlers.click();
   page.element('card-form').elements.player.value = 'Example Player';
+  page.element('card-form').elements.sport.value = 'Baseball';
   page.element('card-form').handlers.submit({ preventDefault() {} });
   await settle();
   assert.match(page.element('cards').innerHTML, /Example Player/);
@@ -102,6 +114,7 @@ test('camera capture stays temporary and releases camera and preview on close', 
   page.element('capture-photo').handlers.click();
   await settle();
   assert.equal(stopped, 1);
+  assert.deepEqual(page.drawings[0].slice(1), [200, 300, 800, 1120, 0, 0, 800, 1120]);
   assert.equal(page.element('photo-preview').src, 'blob:temporary-photo');
   page.element('close-dialog').handlers.click();
   assert.deepEqual(page.revoked, ['blob:temporary-photo']);
@@ -131,31 +144,56 @@ test('camera permission errors are visible and do not leave the camera open', as
   assert.equal(page.element('camera-panel').hidden, true);
 });
 
-for (const historyStorageAllowed of [false, true]) {
-  test(`sold prices ${historyStorageAllowed ? 'save' : 'do not save'} history with storage ${historyStorageAllowed ? 'allowed' : 'disabled'}`, async () => {
-    const calls = [];
-    const card = { id: 'card-1', owner: 'David', sport: 'Baseball', player: 'Example Player', priceHistory: [], soldHistory: [] };
-    const fetch = async (url, options = {}) => {
-      calls.push({ url, options });
-      let data;
-      if (url.endsWith('/api/status')) data = { sharedCollectionsEnabled: true, soldSalesAvailable: true };
-      else if (url.includes('/api/cards?')) data = { cards: [card] };
-      else if (url.endsWith('/api/sales/search')) {
-        data = { averageSold: 12.5, averageSaleCount: 2, currency: 'USD', checkedAt: '2026-01-02T03:04:05.000Z', historyStorageAllowed };
-      } else if (url.endsWith('/api/cards/card-1') && options.method === 'PUT') {
-        data = { card: JSON.parse(options.body) };
-      } else throw new Error(`Unexpected request: ${url}`);
-      return { ok: true, json: async () => data };
-    };
-    const page = createPage(async () => { throw new Error('not used'); }, { url: 'https://example.test', fetch });
-    await settle();
-    const button = { dataset: { action: 'sold', id: card.id } };
-    page.documentHandlers.click({ target: { closest: (selector) => selector === '.card-grid' ? {} : button } });
-    await settle();
-    assert.match(page.element('cards').innerHTML, /Average of 2 confirmed eBay sales/);
-    const writes = calls.filter((call) => call.options.method === 'PUT');
-    assert.equal(writes.length, historyStorageAllowed ? 1 : 0);
-    if (historyStorageAllowed) assert.equal(JSON.parse(writes[0].options.body).soldHistory[0].averageSold, 12.5);
-    else assert.match(page.element('cards').innerHTML, /temporary and is not saved/);
-  });
-}
+test('cards and favorites persist across reloads, separately by owner, with an eBay search link', async () => {
+  const saved = new Map();
+  const page = createPage(async () => { throw new Error('not used'); }, { saved });
+  await settle();
+  page.element('add-card').handlers.click();
+  const fields = page.element('card-form').elements;
+  fields.player.value = 'Jalen Brunson';
+  fields.sport.value = 'Basketball';
+  fields.setName.value = 'Drivers';
+  fields.cardNumber.value = 'DR-20';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  const markup = page.element('cards').innerHTML;
+  const cardId = markup.match(/data-action="pin" data-id="([^"]+)"/)[1];
+  const url = new URL(markup.match(/href="([^"]+)"/)[1].replace(/&amp;/g, '&'));
+  assert.equal(url.hostname, 'www.ebay.com');
+  assert.equal(url.searchParams.get('_nkw'), 'Drivers Jalen Brunson DR-20');
+  assert.equal(url.searchParams.get('LH_BIN'), '1');
+  assert.equal(url.searchParams.get('_sop'), '15');
+  const button = { dataset: { action: 'pin', id: cardId } };
+  page.documentHandlers.click({ target: { closest: (selector) => selector === '.card-grid' ? {} : button } });
+  await settle();
+  const reloaded = createPage(async () => { throw new Error('not used'); }, { saved });
+  await settle();
+  assert.match(reloaded.element('favorites-cards').innerHTML, /Jalen Brunson/);
+  reloaded.element('owner').value = 'Ezra';
+  reloaded.element('owner').handlers.change();
+  await settle();
+  assert.equal(reloaded.element('cards').innerHTML, '');
+});
+
+test('storage failures are visible and do not claim a card was saved', async () => {
+  const localStorage = { getItem: () => null, setItem: () => { throw new Error('quota'); } };
+  const page = createPage(async () => { throw new Error('not used'); }, { localStorage });
+  await settle();
+  page.element('add-card').handlers.click();
+  page.element('card-form').elements.player.value = 'Example Player';
+  page.element('card-form').elements.sport.value = 'Baseball';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.match(page.element('dialog-message').textContent, /Could not save/);
+  assert.equal(page.element('card-dialog').open, true);
+  assert.equal(page.element('cards').innerHTML, '');
+});
+
+test('invalid saved data is not overwritten and disables saving', async () => {
+  const saved = new Map([['card-cabinet.cards.v1.David', '{broken']]);
+  const page = createPage(async () => { throw new Error('not used'); }, { saved });
+  await settle();
+  assert.match(page.element('error').textContent, /not been overwritten/);
+  assert.equal(page.element('add-card').disabled, true);
+  assert.equal(saved.get('card-cabinet.cards.v1.David'), '{broken');
+});

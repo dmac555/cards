@@ -4,7 +4,7 @@ A plain HTML, CSS, and JavaScript site for David, Ezra, and Elijah's baseball an
 
 ## Important: storage and privacy
 
-Until shared storage is configured, the site is a **temporary preview**. Each person's cards and pinned favorites stay in the open page's memory only and disappear when the page is reloaded or closed. They are not uploaded or saved in browser storage.
+Until shared storage is configured, cards and pinned favorites are saved separately for each person in this browser on this device. They persist across reloads, but do not sync between devices or browsers and can be lost when browser data is cleared. Anyone with access to the browser can select any name. Photos are temporary and are not saved with cards.
 
 Use the **Pin** button on a card to show it in that person's pinned cards. Once shared storage is configured, favorites are saved with their cards.
 
@@ -18,9 +18,11 @@ The files must first be committed to GitHub. Once the changes are committed:
 
 1. In the GitHub repository, open **Settings → Pages**.
 2. Under **Build and deployment**, choose **GitHub Actions**.
-3. The included workflow publishes the plain HTML site when changes are pushed to `main`. It also runs a JavaScript syntax check and the API's domain tests in GitHub Actions. No frontend packages are installed.
+3. The included workflow publishes the plain HTML site when changes are pushed to `main`. It also runs JavaScript syntax checks and the API and frontend tests in GitHub Actions. No frontend packages are installed.
 
-GitHub Pages is static-only. Publishing the frontend does not configure or deploy the API, connect Supabase, or enable pricing or photo identification. The preview will say that cards are temporary. If Pages is already configured for GitHub Actions, a push to `main` can publish the frontend automatically.
+GitHub Pages is static-only. Publishing the frontend does not configure or deploy the API, connect Supabase, or enable photo identification. If Pages is already configured for GitHub Actions, a push to `main` can publish the frontend automatically.
+
+Each card has a **Find on eBay** link that searches its details for Buy It Now listings, sorted by price plus shipping on eBay. This does not require the eBay API. Listings may be similar rather than exact matches, and taxes and shipping can vary. Prices and price history are not displayed in the site for now; existing stored histories are not deleted.
 
 ## Optional online features
 
@@ -28,12 +30,8 @@ These features require a separately hosted Node.js API. The API code is in `api/
 
 All provider routes are off by default. To enable them after reviewing the risks, set `ENABLE_PUBLIC_PROVIDER_APIS=true` and `PUBLIC_PROVIDER_APIS_ACK=I_UNDERSTAND_PROVIDER_ENDPOINTS_ARE_PUBLIC` on the API host. These routes have no login: anyone who can reach the API could use your API quotas and potentially cause charges. Configure provider limits and billing alerts before enabling them.
 
-- **Camera and photo suggestions:** On a supported phone browser, open a card form and choose **Open camera** to take a temporary photo directly in the page. Camera access needs HTTPS and the browser's permission. Captures are held in page memory, not added to the camera roll; the camera stops when the form closes or the page is hidden. You can also choose an existing photo. To identify a photo, add a server-only `GEMINI_API_KEY` and enable provider routes; selecting **Suggest details** sends the photo to Google Gemini. The app does not save the photo. Suggestions may be wrong and can be edited before saving. Google currently says free-tier content may be used to improve products; see [Gemini pricing and terms](https://ai.google.dev/gemini-api/docs/pricing).
-- **Active eBay listings:** add server-only `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` from an eBay developer application with Browse API production access. Approval and [API limits](https://developer.ebay.com/develop/api/buy/api_call_limits) are controlled by eBay. These are **asking prices**, not completed sales. The app does not scrape eBay.
-- **Completed eBay sales:** eBay says its official [Marketplace Insights API](https://developer.ebay.com/api-docs/buy/static/ref-buy-browse-filters.html) is restricted and not open to new users. The optional [The Card API](https://www.thecardapi.com/docs) integration uses only its records marked as confirmed paid prices. Results are title matches, not guaranteed exact card or grade matches. The app displays derived averages, not individual sold records.
-  - Review [The Card API pricing](https://www.thecardapi.com/pricing) and [terms](https://www.thecardapi.com/terms). Its free tier is for personal, non-commercial use and permits results in memory only for the user session. Anyone who can reach the public provider endpoint can consume your quota; ensure your use complies with the provider's terms. Plus is currently $19/month, or $16/month billed annually; prices, eligibility, and terms can change.
-  - Set server-only `THE_CARD_API_KEY`. Sold-price results are temporary by default. Only with a plan that permits the intended persistent storage, also set `THE_CARD_API_STORAGE_ACK=I_HAVE_A_PLAN_THAT_ALLOWS_PERSISTENT_STORAGE` to save sold-price snapshots.
-- **Price history:** Refresh records dated asking-price snapshots, and sold-price snapshots only when storage is explicitly enabled on an eligible plan. History starts when you refresh; it is not an appraisal or a complete marketplace history.
+- **Camera and photo suggestions:** On a supported phone browser, open a card form and choose **Open camera**. The captured image is cropped to the visible frame, held in page memory, and not deliberately saved to the camera roll; the camera stops when the form closes or the page is hidden. Camera access needs HTTPS and permission. You can also choose an existing photo. Set server-only `CARDSIGHT_API_KEY` to use [CardSight](https://cardsight.ai/pricing); when it is absent, `GEMINI_API_KEY` enables Google Gemini instead. The site sends the photo to the configured provider only when you choose **Suggest details**. CardSight takes precedence if both keys are present and errors do not silently fall back to Gemini. CardSight offers a free, capped tier; check its current pricing, terms, and privacy policy. Google says free-tier content may be used to improve products; see [Gemini pricing and terms](https://ai.google.dev/gemini-api/docs/pricing). Provider suggestions can be wrong: check sport, details, and parallel before saving. The app does not save photos.
+- **Pricing APIs:** The backend's optional eBay Browse and The Card API routes remain available if configured, but the frontend does not display their pricing or price history while matching accuracy is being reviewed. eBay Browse provides active asking prices, not sold prices. The Card API returns completed sales; its free tier is personal-use only and allows session-only results. Review [eBay access requirements](https://developer.ebay.com/api-docs/buy/static/buy-requirements.html) and [The Card API terms](https://www.thecardapi.com/terms) before using those routes. The app does not scrape eBay.
 
 ## Optional shared collections
 
@@ -44,4 +42,4 @@ Only if public read/write access is acceptable and the database change has been 
 3. Set `ENABLE_SHARED_COLLECTIONS=true` and `PUBLIC_COLLECTIONS_ACK=I_UNDERSTAND_ANYONE_CAN_READ_AND_EDIT` on the API host.
 4. Configure the API's HTTPS URL in `web/config.js` and republish the frontend.
 
-Do not post secret keys in GitHub or in this chat. Temporary preview cards are not automatically imported into shared storage.
+Do not post secret keys in GitHub or in this chat. Cards saved in a browser are not automatically imported into shared storage.

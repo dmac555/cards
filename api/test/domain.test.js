@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { averageAskingPrice, confirmedSaleAverage, toCard, validateCard } from '../src/domain.js';
+
+test('validates and maps the supported collector and sports fields', () => {
+  const saved = validateCard({
+    owner: 'Ezra',
+    sport: 'Basketball',
+    player: '  Sue Bird ',
+    setName: 'Prizm',
+    priceHistory: [],
+    soldHistory: [{
+      checkedAt: '2026-01-02T03:04:05.000Z',
+      averageSold: 14.5,
+      currency: 'USD',
+      saleCount: 2,
+    }],
+  });
+  assert.equal(saved.player, 'Sue Bird');
+  assert.equal(saved.owner, 'Ezra');
+  assert.equal(saved.set_name, 'Prizm');
+  assert.equal(toCard({ ...saved, id: 'card-id' }).setName, 'Prizm');
+  assert.equal(toCard({ ...saved, id: 'card-id' }).soldHistory[0].averageSold, 14.5);
+});
+
+test('rejects unknown collectors, unsupported sports, and malformed price history', () => {
+  assert.throws(() => validateCard({ owner: 'Someone', sport: 'Baseball', player: 'Player' }));
+  assert.throws(() => validateCard({ owner: 'David', sport: 'Hockey', player: 'Player' }));
+  assert.throws(() => validateCard({
+    owner: 'David',
+    sport: 'Baseball',
+    player: 'Player',
+    priceHistory: [{ checkedAt: 'not a date', averageAsk: 4, currency: 'USD', listingCount: 1 }],
+  }));
+  assert.throws(() => validateCard({
+    owner: 'David',
+    sport: 'Baseball',
+    player: 'Player',
+    soldHistory: [{ checkedAt: '2026-01-02', averageAsk: 4, currency: 'USD', listingCount: 1 }],
+  }));
+});
+
+test('averages valid listing asking prices and returns null for no usable prices', () => {
+  assert.equal(averageAskingPrice([
+    { price: 10 },
+    { price: 14.5 },
+    { price: null },
+    { price: 'not a price' },
+  ]), 12.25);
+  assert.equal(averageAskingPrice([]), null);
+});
+
+test('sold average includes only confirmed numeric prices in the same currency', () => {
+  assert.deepEqual(confirmedSaleAverage([
+    { price_confirmed: true, price: 10, currency: 'USD' },
+    { price_confirmed: true, price: 14.5, currency: 'USD' },
+    { price_confirmed: true, price: null, currency: 'USD' },
+    { price_confirmed: false, price: 100, currency: 'USD' },
+    { price_confirmed: true, price: 999, currency: 'CAD' },
+  ]), { averageSold: 12.25, averageSaleCount: 2, currency: 'USD' });
+  assert.equal(confirmedSaleAverage([]).averageSold, null);
+});

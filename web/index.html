@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1c4537">
+  <title>Card Cabinet</title>
+  <link rel="stylesheet" href="src/styles.css">
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#"><span class="brand-mark">CC</span><span>Card Cabinet<small>THE FAMILY COLLECTION</small></span></a>
+      <div class="topbar-right">
+        <span class="connection" id="connection"><i></i>Checking storage</span>
+        <label class="owner-picker"><span>COLLECTOR</span><select id="owner"><option>David</option><option>Ezra</option><option>Elijah</option></select></label>
+      </div>
+    </header>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">BASEBALL · BASKETBALL</p>
+        <h1>Your cards.<br><em>Your story.</em></h1>
+        <p class="hero-text">A home for the cards worth keeping, trading, and passing down.</p>
+        <button class="button button-light" id="add-card">＋ Add a card</button>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+        <div class="card-art card-back"><span>2024</span><b>ROOKIE<br>CLASS</b><i>№ 01</i></div>
+        <div class="card-art card-front"><span>THE COLLECTION</span><b>KEEP<br>THE<br><em>LEGENDS</em></b><i>FOR THE LOVE OF THE GAME</i></div>
+        <div class="star star-one">✳</div><div class="star star-two">✦</div>
+      </div>
+    </section>
+    <section class="privacy-banner" role="note"><span class="shield">!</span><p id="storage-note">Checking collection storage...</p></section>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <p id="error" class="error-banner" role="alert" hidden></p>
+    <section class="collection-section">
+      <div class="section-heading">
+        <div><p class="eyebrow">THE VAULT</p><h2><span id="collection-title"></span> <span id="count"></span></h2></div>
+        <div class="toolbar">
+          <label class="search-box"><span>⌕</span><input id="filter" type="search" placeholder="Search your cards" aria-label="Search your cards"></label>
+          <button class="button button-dark" id="new-card">＋ New card</button>
+        </div>
+      </div>
+      <div id="empty" class="empty-state" hidden><span class="empty-icon">✳</span><h3 id="empty-title"></h3><p id="empty-description"></p></div>
+      <div id="cards" class="card-grid"></div>
+    </section>
+    <section class="market-section">
+      <div><p class="eyebrow">THE MARKET, RIGHT NOW</p><h2>Looking for a card?</h2><p>Current eBay asking prices are not completed sales.</p></div>
+      <form class="market-search" id="market-form">
+        <input id="market-query" required placeholder="Player, year, set, card #" aria-label="Search eBay listings">
+        <button class="button button-light" id="market-button" disabled>Search eBay ↗</button>
+      </form>
+      <p class="market-footnote" id="market-hint">Live prices need a separately configured API and eBay credentials.</p>
+      <div id="market-results" class="market-results" hidden></div>
+    </section>
+    <footer class="footer"><span>CARD CABINET <i>✳</i> MADE FOR THE LOVE OF THE GAME</span><span>ASKING PRICES ARE NOT SOLD PRICES</span></footer>
+  </main>
+  <dialog id="card-dialog" class="modal">
+    <div class="modal-heading"><div><p class="eyebrow">YOUR COLLECTION</p><h2 id="dialog-title">New card</h2></div><button id="close-dialog" type="button" aria-label="Close dialog">×</button></div>
+    <div class="photo-panel">
+      <label class="upload-area"><span class="upload-symbol">↑</span><span id="photo-name">Add a card photo</span><small>Photo identification is optional</small><input type="file" id="photo" accept="image/jpeg,image/png,image/webp,image/gif" capture="environment"></label>
+      <button type="button" class="button button-outline" id="identify" disabled>Suggest details</button>
+    </div>
+    <p class="field-hint" id="photo-hint">Photo suggestions need a separately configured API and Gemini key. You can enter details manually.</p>
+    <p class="field-hint" id="dialog-message" role="status"></p>
+    <form class="card-form" id="card-form">
+      <label>Sport<select name="sport"><option>Baseball</option><option>Basketball</option></select></label>
+      <label>Player<input name="player" required maxlength="120" placeholder="Player name"></label>
+      <div class="form-row"><label>Year<input name="year" maxlength="12" placeholder="2024"></label><label>Card number<input name="cardNumber" maxlength="40" placeholder="125"></label></div>
+      <label>Set<input name="setName" maxlength="120" placeholder="Topps Series 1"></label>
+      <div class="form-row"><label>Parallel<input name="parallel" maxlength="80" placeholder="Silver"></label><label>Grade<input name="grade" maxlength="40" placeholder="Raw / PSA 10"></label></div>
+      <label>Notes<textarea name="notes" maxlength="500" rows="2" placeholder="Anything special about this card?"></textarea></label>
+      <div class="modal-actions"><button type="button" class="button button-outline" id="cancel-dialog">Cancel</button><button class="button button-dark" id="save-card">Save card</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

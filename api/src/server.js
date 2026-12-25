@@ -5,6 +5,7 @@ import multer from 'multer';
 import { createClient } from '@supabase/supabase-js';
 import { averageAskingPrice, confirmedSaleAverage, InputError, OWNERS, toCard, validateCard } from './domain.js';
 import { identifyCard, IdentificationError } from './identify.js';
+import { CompSniperError, searchSoldComps } from './compsniper.js';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -66,6 +67,7 @@ app.get('/api/status', (_request, response) => {
     sharedCollectionsEnabled: sharedEnabled,
     cardDetailsVersion: 1,
     identificationAvailable: publicProviderApisEnabled && Boolean(process.env.CARDSIGHT_API_KEY || process.env.GEMINI_API_KEY),
+    soldCompsAvailable: publicProviderApisEnabled && Boolean(process.env.COMPSNIPER_API_KEY),
     pricingAvailable: publicProviderApisEnabled && Boolean(process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET),
     soldSalesAvailable: soldSalesEnabled,
     notice: [
@@ -197,6 +199,23 @@ app.post('/api/identify', (request, response, next) => {
     }));
   } catch (error) {
     if (error instanceof IdentificationError) return response.status(error.status).json({ error: error.message });
+    next(error);
+  }
+});
+
+app.post('/api/comps/search', async (request, response, next) => {
+  response.set('Cache-Control', 'no-store');
+  if (!publicProviderApisEnabled || !process.env.COMPSNIPER_API_KEY) {
+    return response.status(503).json({ error: 'CompSniper sold comparisons are not configured.' });
+  }
+  const query = typeof request.body?.query === 'string' ? request.body.query.trim() : '';
+  if (query.length < 4 || query.length > 200) {
+    return response.status(400).json({ error: 'A card search of 4 to 200 characters is required.' });
+  }
+  try {
+    response.json(await searchSoldComps(query, process.env.COMPSNIPER_API_KEY));
+  } catch (error) {
+    if (error instanceof CompSniperError) return response.status(error.status).json({ error: error.message });
     next(error);
   }
 });

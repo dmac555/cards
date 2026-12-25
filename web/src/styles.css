@@ -89,13 +89,21 @@ h1 { margin: 0; font-size: clamp(30px, 4vw, 42px); letter-spacing: -.04em; }
 .card-info { display: block; flex: 1; min-width: 0; padding: 0 0 12px; border: 0; background: transparent; color: inherit; text-align: left; }
 .card-title { display: block; font-size: 14px; font-weight: 700; line-height: 1.4; }
 .title-actions { display: flex; align-items: center; gap: 5px; flex: none; }
-.pin-button, .more-button, .remove-button { border: 0; background: none; }
+.pin-button, .more-button, .remove-button, .comps-button { border: 0; background: none; }
 .pin-button { padding: 2px; color: var(--blue); font-size: 12px; font-weight: 700; }
 .more-button { padding: 2px 3px; color: var(--muted); font-size: 13px; }
 .card-meta { display: block; margin-top: 7px; color: var(--muted); font-size: 12px; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; border-top: 1px solid var(--border); padding-top: 12px; }
 .ebay-search-link { color: var(--blue); font-size: 11px; font-weight: 600; text-decoration: none; }
+.comps-button { padding: 0; color: var(--blue); font-size: 11px; font-weight: 600; }
 .remove-button { margin-left: auto; padding: 0; color: #8e4545; font-size: 11px; }
+.sold-comps { margin-bottom: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+.sold-comps p { margin: 6px 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.sold-comps summary { color: var(--blue); cursor: pointer; font-size: 12px; }
+.sold-comps-item { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); color: var(--blue); text-decoration: none; font-size: 12px; }
+.sold-comps-item span { min-width: 0; overflow-wrap: anywhere; }
+.sold-comps-item small { display: block; margin-top: 3px; color: var(--muted); }
+.sold-comps-item strong { flex: none; max-width: 40%; text-align: right; }
 .history-list, .listing-results { border-top: 1px solid var(--border); padding: 10px 0; }
 .history-list > p { margin: 0 0 6px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
 .history-list > div, .listing-link { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; font-size: 12px; }

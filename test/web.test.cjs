@@ -233,6 +233,73 @@ test('sorts collection and pinned cards by value or player, keeping unpriced car
   assert.deepEqual(names('cards'), ['Zoe', 'Alice', 'Bob', 'Cara']);
 });
 
+test('sold comps are searched only on demand and never change saved values', async () => {
+  const backend = createBackend();
+  const id = '11111111-1111-4111-8111-111111111111';
+  backend.cards.set(id, {
+    id, owner: 'David', sport: 'Baseball', player: 'Player', year: '2024', setName: 'Topps',
+    serialTotal: '25', autograph: true, manualValueCents: 5000, pinned: true, version: 1,
+  });
+  const fetch = backend.fetch;
+  const queries = [];
+  let fail = false;
+  backend.fetch = async (url, options = {}) => {
+    if (url.endsWith('/api/status')) {
+      return { ok: true, json: async () => ({
+        sharedCollectionsEnabled: true, cardDetailsVersion: 1, soldCompsAvailable: true,
+      }) };
+    }
+    if (url.endsWith('/api/comps/search')) {
+      const { query } = JSON.parse(options.body);
+      queries.push(query);
+      if (fail) return { ok: false, status: 429, json: async () => ({ error: 'CompSniper search failed (429).' }) };
+      return { ok: true, json: async () => ({
+        query, averageCents: 1000, averageCount: 1, omittedCount: 0,
+        checkedAt: '2026-03-10T12:00:00Z', sales: [
+          { id: '1', title: '<Card>', date: '2026-03-09', priceCents: 1000, priceNote: '', url: 'https://www.ebay.com/itm/1' },
+          { id: '2', title: 'Offer', date: '2026-03-08', priceCents: null, priceNote: 'Accepted offer price unavailable', url: 'https://www.ebay.com/itm/2' },
+        ],
+      }) };
+    }
+    return fetch(url, options);
+  };
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  assert.equal(queries.length, 0);
+  assert.match(page.element('cards').innerHTML, /Find sold comps/);
+  page.click('comps', id);
+  await settle();
+  assert.deepEqual(queries, ['2024 Topps Player /25 autograph']);
+  assert.match(page.element('cards').innerHTML, /Average: \$10\.00 from 1 sale/);
+  for (const section of ['cards', 'favorites-cards']) {
+    assert.match(page.element(section).innerHTML, /Your value: \$50\.00[\s\S]*Average: \$10\.00 from 1 sale[\s\S]*class="card-actions"/);
+  }
+  assert.match(page.element('cards').innerHTML, /&lt;Card&gt;/);
+  assert.match(page.element('cards').innerHTML, /Accepted offer price unavailable/);
+  assert.match(page.element('favorites-cards').innerHTML, /Refresh sold comps/);
+  assert.equal(page.element('value-total').textContent, '$50.00');
+  assert.equal(backend.cards.get(id).manualValueCents, 5000);
+  page.element('sort').handlers.change();
+  assert.equal(queries.length, 1);
+  page.click('comps', id);
+  await settle();
+  assert.equal(queries.length, 2);
+  fail = true;
+  page.click('comps', id);
+  await settle();
+  assert.match(page.element('error').textContent, /429/);
+  assert.doesNotMatch(page.element('cards').innerHTML, /Average: \$10\.00/);
+  assert.equal(backend.cards.get(id).manualValueCents, 5000);
+});
+
+test('sold comps stay hidden until the service is configured', async () => {
+  const backend = createBackend();
+  backend.cards.set('1', { id: '1', owner: 'David', sport: 'Baseball', player: 'Player', version: 1 });
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  assert.doesNotMatch(page.element('cards').innerHTML, /Find sold comps/);
+});
+
 test('front and back photos and values are shared, and transferring keeps the card', async () => {
   const backend = createBackend();
   const page = createPage(unusedCamera, { backend });

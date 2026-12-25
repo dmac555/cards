@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test api/test/domain.test.js api/test/identify.test.js test/web.test.cjs
+      - run: node --test api/test/domain.test.js api/test/identify.test.js api/test/compsniper.test.js test/web.test.cjs
       - run: node --check web/app.js
       - run: node --check api/src/server.js
       - run: |

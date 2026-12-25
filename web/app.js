@@ -14,6 +14,8 @@ const state = {
   ready: false,
   busy: false,
   identify: false,
+  soldComps: false,
+  comps: new Map(),
   editing: null,
 };
 const fields = ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic'];
@@ -77,6 +79,25 @@ function ebaySearchUrl(card) {
   url.searchParams.set('LH_BIN', '1');
   url.searchParams.set('_sop', '15');
   return url.href;
+}
+
+function compsQuery(card) {
+  return [card.year, card.setName, card.player, card.cardNumber, card.parallel,
+    card.serialTotal && `/${card.serialTotal}`, card.relic, card.autograph && 'autograph', card.grade]
+    .filter(Boolean).join(' ').slice(0, 200);
+}
+
+function validComps(result, query) {
+  return result && result.query === query && Array.isArray(result.sales)
+    && Number.isInteger(result.averageCount) && result.averageCount >= 0
+    && result.averageCount <= result.sales.length && Number.isInteger(result.omittedCount) && result.omittedCount >= 0
+    && (result.averageCount === 0 ? result.averageCents === null
+      : Number.isSafeInteger(result.averageCents) && result.averageCents > 0)
+    && Number.isFinite(Date.parse(result.checkedAt))
+    && result.sales.every((sale) => sale && typeof sale.id === 'string' && /^\d{1,20}$/.test(sale.id)
+      && sale.url === `https://www.ebay.com/itm/${sale.id}`
+      && typeof sale.title === 'string' && typeof sale.date === 'string' && typeof sale.priceNote === 'string'
+      && (sale.priceCents === null || (Number.isSafeInteger(sale.priceCents) && sale.priceCents > 0)));
 }
 
 function savedPhoto(card, side = 'front') {
@@ -170,6 +191,9 @@ function renderCards() {
     const initials = String(card.player || '').split(/\s+/).map((part) => part[0] || '').join('').slice(0, 2);
     const photo = savedPhoto(card);
     const backPhoto = savedPhoto(card, 'back');
+    const query = compsQuery(card);
+    const comps = state.comps.get(card.id);
+    const currentComps = comps?.query === query ? comps : null;
     return `<article class="collection-card">
       <button type="button" class="card-cover ${card.sport === 'Basketball' ? 'basketball' : ''}" data-action="edit" data-id="${id}" aria-label="View details for ${escapeHtml(title(card))}">
         ${photo || backPhoto ? `<span class="card-photos">
@@ -189,8 +213,18 @@ function renderCards() {
           </button>
           <div class="title-actions"><button class="pin-button" data-action="pin" data-id="${id}" aria-pressed="${Boolean(card.pinned)}" aria-label="${card.pinned ? 'Unpin' : 'Pin'} ${escapeHtml(title(card))}">${card.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div>
         </div>
+        ${currentComps ? `<section class="sold-comps" aria-label="eBay sold comparisons">
+          <p><strong>CompSniper-reported eBay sold comparisons</strong></p>
+          <p>${currentComps.averageCents == null ? 'No usable USD prices for an average.' : `Average: ${escapeHtml(formatValue(currentComps.averageCents))} from ${currentComps.averageCount} ${currentComps.averageCount === 1 ? 'sale' : 'sales'}`}</p>
+          <p>Search: ${escapeHtml(currentComps.query)}. Results may be similar rather than exact; check each listing. Shipping is excluded. Prices are not your saved value.</p>
+          ${currentComps.matchQuality === 'similar' ? '<p>CompSniper marked these as similar matches.</p>' : ''}
+          ${currentComps.omittedCount ? `<p>${currentComps.omittedCount} incomplete listings omitted.</p>` : ''}
+          ${currentComps.sales.length ? `<details><summary>View ${currentComps.sales.length} sold listings</summary>${currentComps.sales.map((sale) => `<a class="sold-comps-item" href="${escapeHtml(sale.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(sale.title)}<small>${escapeHtml(sale.date)}</small></span><strong>${sale.priceCents == null ? escapeHtml(sale.priceNote) : escapeHtml(formatValue(sale.priceCents))}</strong></a>`).join('')}</details>` : '<p>No sold listings to show.</p>'}
+          <p>Unconfirmed prices and unavailable Best Offers are excluded from the average. Checked ${escapeHtml(new Date(currentComps.checkedAt).toLocaleString())}.</p>
+        </section>` : ''}
         <div class="card-actions">
           <a class="ebay-search-link" href="${escapeHtml(ebaySearchUrl(card))}" target="_blank" rel="noopener noreferrer">Find on eBay ↗</a>
+          ${state.soldComps ? `<button type="button" class="comps-button" data-action="comps" data-id="${id}" aria-label="${currentComps ? 'Refresh' : 'Find'} sold comps for ${escapeHtml(title(card))}">${currentComps ? 'Refresh sold comps' : 'Find sold comps'}</button>` : ''}
           <button class="remove-button" data-action="remove" data-id="${id}">Remove</button>
         </div>
       </div>
@@ -534,6 +568,24 @@ document.addEventListener('click', (event) => {
       await storeCard({ ...card, pinned: !card.pinned });
     } else if (button.dataset.action === 'remove') {
       await request(`/api/cards/${encodeURIComponent(card.id)}?owner=${encodeURIComponent(state.owner)}&version=${encodeURIComponent(card.version)}`, { method: 'DELETE' });
+    } else if (button.dataset.action === 'comps') {
+      const query = compsQuery(card);
+      if (query.trim().length < 4) throw new Error('Add more card details before searching sold comparisons.');
+      state.comps.delete(card.id);
+      renderCards();
+      const previousNotice = $('notice').textContent;
+      showMessage('notice', 'Searching eBay sold comparisons through CompSniper...');
+      try {
+        const result = await request('/api/comps/search', jsonOptions('POST', { query }));
+        if (!validComps(result, query)) {
+          throw new Error('The online service returned invalid sold comparisons.');
+        }
+        state.comps.set(card.id, result);
+        renderCards();
+      } finally {
+        showMessage('notice', previousNotice);
+      }
+      return;
     }
     await refreshAfterChange();
   });
@@ -559,6 +611,8 @@ async function start() {
     const status = await request('/api/status');
     state.shared = Boolean(status.sharedCollectionsEnabled);
     state.identify = Boolean(status.identificationAvailable);
+    state.soldComps = Boolean(status.soldCompsAvailable);
+    $('comps-hint').hidden = !state.soldComps;
     if (!state.shared) throw new Error('Shared storage is not configured. Cards cannot be loaded or saved yet.');
     if (status.cardDetailsVersion !== 1) throw new Error('The online service needs an update before cards can be loaded or saved.');
     await loadCards();

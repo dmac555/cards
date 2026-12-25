@@ -325,6 +325,70 @@ test('sold comps stay hidden until the service is configured', async () => {
   const page = createPage(unusedCamera, { backend });
   await settle();
   assert.doesNotMatch(page.element('cards').innerHTML, /Find sold comps/);
+  assert.doesNotMatch(page.element('cards').innerHTML, /Find asking prices/);
+});
+
+test('asking prices are requested on demand, filtered locally, and never saved as card values', async () => {
+  const backend = createBackend();
+  const id = '11111111-1111-4111-8111-111111111111';
+  backend.cards.set(id, {
+    id, owner: 'David', sport: 'Baseball', player: 'Player', year: '2024',
+    setName: 'Topps', manualValueCents: 5000, pinned: true, version: 1,
+  });
+  const fetch = backend.fetch;
+  const queries = [];
+  let invalid = false;
+  let fail = false;
+  backend.fetch = async (url, options = {}) => {
+    if (url.endsWith('/api/status')) {
+      return { ok: true, json: async () => ({
+        sharedCollectionsEnabled: true, cardDetailsVersion: 1, pricingAvailable: true,
+      }) };
+    }
+    if (url.endsWith('/api/pricing/search')) {
+      queries.push(JSON.parse(options.body).query);
+      if (fail) return { ok: false, status: 502, json: async () => ({ error: 'eBay search failed.' }) };
+      return { ok: true, json: async () => ({
+        priceType: 'active_listing_asking_price', checkedAt: '2026-03-10T12:00:00Z',
+        listings: [
+          { title: '<Raw card>', price: 10, currency: 'USD', url: invalid ? 'javascript:alert(1)' : 'https://www.ebay.com/itm/1' },
+          { title: 'PSA10 Player', price: 50, currency: 'USD', url: 'https://www.ebay.com/itm/2' },
+          { title: 'Foreign currency', price: 100, currency: 'CAD', url: 'https://www.ebay.com/itm/3' },
+        ],
+      }) };
+    }
+    return fetch(url, options);
+  };
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  assert.equal(queries.length, 0);
+  assert.match(page.element('cards').innerHTML, /Find asking prices/);
+  page.click('asks', id);
+  await settle();
+  assert.deepEqual(queries, ['2024 Topps Player']);
+  assert.match(page.element('cards').innerHTML, /active asking prices \(not sold prices\)/);
+  assert.match(page.element('cards').innerHTML, /Average asking price: \$10\.00 from 1 listing/);
+  assert.match(page.element('cards').innerHTML, /&lt;Raw card&gt;/);
+  assert.doesNotMatch(page.element('cards').innerHTML, /PSA10 Player|Foreign currency/);
+  assert.match(page.element('favorites-cards').innerHTML, /Refresh asking prices/);
+  const grid = { querySelectorAll: () => [] };
+  const input = { checked: false, dataset: { id, action: 'exclude-psa-asks' }, closest: () => grid };
+  page.documentHandlers.change({ target: { closest: () => input } });
+  assert.match(page.element('cards').innerHTML, /Average asking price: \$30\.00 from 2 listings/);
+  assert.equal(queries.length, 1);
+  assert.equal(page.element('value-total').textContent, '$50.00');
+  assert.equal(backend.cards.get(id).manualValueCents, 5000);
+  invalid = true;
+  page.click('asks', id);
+  await settle();
+  assert.match(page.element('error').textContent, /invalid eBay listings/);
+  assert.doesNotMatch(page.element('cards').innerHTML, /Average asking price/);
+  invalid = false;
+  fail = true;
+  page.click('asks', id);
+  await settle();
+  assert.match(page.element('error').textContent, /eBay search failed/);
+  assert.equal(backend.cards.get(id).manualValueCents, 5000);
 });
 
 test('front and back photos and values are shared, and transferring keeps the card', async () => {

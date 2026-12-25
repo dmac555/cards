@@ -243,6 +243,7 @@ test('sold comps are searched only on demand and never change saved values', asy
   const fetch = backend.fetch;
   const queries = [];
   let fail = false;
+  let onlyPsa = false;
   backend.fetch = async (url, options = {}) => {
     if (url.endsWith('/api/status')) {
       return { ok: true, json: async () => ({
@@ -253,12 +254,16 @@ test('sold comps are searched only on demand and never change saved values', asy
       const { query } = JSON.parse(options.body);
       queries.push(query);
       if (fail) return { ok: false, status: 429, json: async () => ({ error: 'CompSniper search failed (429).' }) };
+      const sales = [
+        { id: '1', title: '<Card>', date: '2026-03-09', priceCents: 1000, priceNote: '', url: 'https://www.ebay.com/itm/1' },
+        { id: '2', title: 'Offer', date: '2026-03-08', priceCents: null, priceNote: 'Accepted offer price unavailable', url: 'https://www.ebay.com/itm/2' },
+        { id: '3', title: 'PSA10 Player', date: '2026-03-07', priceCents: 5000, priceNote: '', url: 'https://www.ebay.com/itm/3' },
+        { id: '4', title: 'psa 9 Offer', date: '2026-03-06', priceCents: null, priceNote: 'Accepted offer price unavailable', url: 'https://www.ebay.com/itm/4' },
+        { id: '5', title: 'Psalms card', date: '2026-03-05', priceCents: null, priceNote: 'USD sold price unavailable', url: 'https://www.ebay.com/itm/5' },
+      ];
       return { ok: true, json: async () => ({
-        query, averageCents: 1000, averageCount: 1, omittedCount: 0,
-        checkedAt: '2026-03-10T12:00:00Z', sales: [
-          { id: '1', title: '<Card>', date: '2026-03-09', priceCents: 1000, priceNote: '', url: 'https://www.ebay.com/itm/1' },
-          { id: '2', title: 'Offer', date: '2026-03-08', priceCents: null, priceNote: 'Accepted offer price unavailable', url: 'https://www.ebay.com/itm/2' },
-        ],
+        query, averageCents: onlyPsa ? 5000 : 3000, averageCount: onlyPsa ? 1 : 2, omittedCount: 0,
+        checkedAt: '2026-03-10T12:00:00Z', sales: onlyPsa ? sales.slice(2, 4) : sales,
       }) };
     }
     return fetch(url, options);
@@ -276,14 +281,36 @@ test('sold comps are searched only on demand and never change saved values', asy
   }
   assert.match(page.element('cards').innerHTML, /&lt;Card&gt;/);
   assert.match(page.element('cards').innerHTML, /Accepted offer price unavailable/);
+  assert.match(page.element('cards').innerHTML, /2 PSA-titled listings hidden/);
+  assert.doesNotMatch(page.element('cards').innerHTML, /PSA10 Player|psa 9 Offer/);
+  assert.match(page.element('cards').innerHTML, /Psalms card/);
+  const filter = (checked) => {
+    const grid = { querySelectorAll: () => [] };
+    const input = { checked, dataset: { id }, closest: () => grid };
+    page.documentHandlers.change({ target: { closest: () => input } });
+  };
+  filter(false);
+  assert.match(page.element('cards').innerHTML, /Average: \$30\.00 from 2 sales/);
+  assert.match(page.element('favorites-cards').innerHTML, /PSA10 Player/);
+  assert.equal(queries.length, 1);
+  filter(true);
+  assert.match(page.element('cards').innerHTML, /Average: \$10\.00 from 1 sale/);
   assert.match(page.element('favorites-cards').innerHTML, /Refresh sold comps/);
   assert.equal(page.element('value-total').textContent, '$50.00');
   assert.equal(backend.cards.get(id).manualValueCents, 5000);
   page.element('sort').handlers.change();
   assert.equal(queries.length, 1);
+  filter(false);
   page.click('comps', id);
   await settle();
   assert.equal(queries.length, 2);
+  assert.match(page.element('cards').innerHTML, /Average: \$30\.00 from 2 sales/);
+  filter(true);
+  onlyPsa = true;
+  page.click('comps', id);
+  await settle();
+  assert.match(page.element('cards').innerHTML, /No usable USD prices for an average/);
+  assert.match(page.element('cards').innerHTML, /No sold listings to show/);
   fail = true;
   page.click('comps', id);
   await settle();

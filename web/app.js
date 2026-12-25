@@ -51,8 +51,8 @@ function setBusy(value) {
   $('capture-photo').disabled = value || !cameraStream;
   $('close-camera').disabled = value;
   $('import-cards').disabled = value || !state.ready;
-  document.querySelectorAll('.card-grid button').forEach((button) => {
-    button.disabled = value || !state.ready;
+  document.querySelectorAll('.card-grid button, .card-grid input[data-action="exclude-psa"]').forEach((control) => {
+    control.disabled = value || !state.ready;
   });
 }
 
@@ -194,6 +194,10 @@ function renderCards() {
     const query = compsQuery(card);
     const comps = state.comps.get(card.id);
     const currentComps = comps?.query === query ? comps : null;
+    const sales = currentComps ? currentComps.sales.filter((sale) =>
+      !currentComps.excludePsa || !/\bpsa(?=\b|\d)/i.test(sale.title)) : [];
+    const prices = sales.flatMap((sale) => sale.priceCents == null ? [] : [sale.priceCents]);
+    const average = prices.length ? Math.round(prices.reduce((sum, price) => sum + price, 0) / prices.length) : null;
     return `<article class="collection-card">
       <button type="button" class="card-cover ${card.sport === 'Basketball' ? 'basketball' : ''}" data-action="edit" data-id="${id}" aria-label="View details for ${escapeHtml(title(card))}">
         ${photo || backPhoto ? `<span class="card-photos">
@@ -215,11 +219,13 @@ function renderCards() {
         </div>
         ${currentComps ? `<section class="sold-comps" aria-label="eBay sold comparisons">
           <p><strong>CompSniper-reported eBay sold comparisons</strong></p>
-          <p>${currentComps.averageCents == null ? 'No usable USD prices for an average.' : `Average: ${escapeHtml(formatValue(currentComps.averageCents))} from ${currentComps.averageCount} ${currentComps.averageCount === 1 ? 'sale' : 'sales'}`}</p>
+          <label class="comps-filter"><input type="checkbox" data-action="exclude-psa" data-id="${id}" ${currentComps.excludePsa ? 'checked' : ''}> Exclude titles mentioning PSA</label>
+          ${currentComps.excludePsa ? `<p>${currentComps.sales.length - sales.length} PSA-titled listings hidden. Titles may not identify every graded card.</p>` : ''}
+          <p>${average == null ? 'No usable USD prices for an average.' : `Average: ${escapeHtml(formatValue(average))} from ${prices.length} ${prices.length === 1 ? 'sale' : 'sales'}`}</p>
           <p>Search: ${escapeHtml(currentComps.query)}. Results may be similar rather than exact; check each listing. Shipping is excluded. Prices are not your saved value.</p>
           ${currentComps.matchQuality === 'similar' ? '<p>CompSniper marked these as similar matches.</p>' : ''}
           ${currentComps.omittedCount ? `<p>${currentComps.omittedCount} incomplete listings omitted.</p>` : ''}
-          ${currentComps.sales.length ? `<details><summary>View ${currentComps.sales.length} sold listings</summary>${currentComps.sales.map((sale) => `<a class="sold-comps-item" href="${escapeHtml(sale.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(sale.title)}<small>${escapeHtml(sale.date)}</small></span><strong>${sale.priceCents == null ? escapeHtml(sale.priceNote) : escapeHtml(formatValue(sale.priceCents))}</strong></a>`).join('')}</details>` : '<p>No sold listings to show.</p>'}
+          ${sales.length ? `<details><summary>View ${sales.length} sold listings</summary>${sales.map((sale) => `<a class="sold-comps-item" href="${escapeHtml(sale.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(sale.title)}<small>${escapeHtml(sale.date)}</small></span><strong>${sale.priceCents == null ? escapeHtml(sale.priceNote) : escapeHtml(formatValue(sale.priceCents))}</strong></a>`).join('')}</details>` : '<p>No sold listings to show.</p>'}
           <p>Unconfirmed prices and unavailable Best Offers are excluded from the average. Checked ${escapeHtml(new Date(currentComps.checkedAt).toLocaleString())}.</p>
         </section>` : ''}
         <div class="card-actions">
@@ -555,6 +561,18 @@ $('card-form').addEventListener('submit', (event) => {
     await refreshAfterChange();
   });
 });
+document.addEventListener('change', (event) => {
+  const input = event.target.closest('input[data-action="exclude-psa"]');
+  const grid = input?.closest('.card-grid');
+  if (!input || !grid || state.busy) return;
+  const comps = state.comps.get(input.dataset.id);
+  if (!comps) return;
+  comps.excludePsa = input.checked;
+  renderCards();
+  const replacement = [...grid.querySelectorAll('input[data-action="exclude-psa"]')]
+    .find((item) => item.dataset.id === input.dataset.id);
+  replacement?.focus();
+});
 document.addEventListener('click', (event) => {
   if (!event.target.closest('.card-grid')) return;
   const button = event.target.closest('button[data-action]');
@@ -571,6 +589,7 @@ document.addEventListener('click', (event) => {
     } else if (button.dataset.action === 'comps') {
       const query = compsQuery(card);
       if (query.trim().length < 4) throw new Error('Add more card details before searching sold comparisons.');
+      const excludePsa = state.comps.get(card.id)?.excludePsa ?? true;
       state.comps.delete(card.id);
       renderCards();
       const previousNotice = $('notice').textContent;
@@ -580,7 +599,7 @@ document.addEventListener('click', (event) => {
         if (!validComps(result, query)) {
           throw new Error('The online service returned invalid sold comparisons.');
         }
-        state.comps.set(card.id, result);
+        state.comps.set(card.id, { ...result, excludePsa });
         renderCards();
       } finally {
         showMessage('notice', previousNotice);

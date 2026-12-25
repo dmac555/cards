@@ -99,6 +99,7 @@ h1 { margin: 0; font-size: clamp(30px, 4vw, 42px); letter-spacing: -.04em; }
 .remove-button { margin-left: auto; padding: 0; color: #8e4545; font-size: 11px; }
 .sold-comps { margin-bottom: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
 .sold-comps p { margin: 6px 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.comps-filter { display: flex; align-items: center; gap: 6px; margin: 8px 0; color: var(--muted); font-size: 12px; }
 .sold-comps summary { color: var(--blue); cursor: pointer; font-size: 12px; }
 .sold-comps-item { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); color: var(--blue); text-decoration: none; font-size: 12px; }
 .sold-comps-item span { min-width: 0; overflow-wrap: anywhere; }

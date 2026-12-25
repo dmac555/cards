@@ -134,17 +134,35 @@ function renderValue() {
     `<li>${escapeHtml(new Date(point.at).toLocaleString())}: ${escapeHtml(formatValue(point.cents))}</li>`).join('');
 }
 
+function sortCards(cards) {
+  const sort = $('sort').value;
+  if (sort === 'newest' || !sort) return cards;
+  return [...cards].sort((a, b) => {
+    if (sort === 'value-high' || sort === 'value-low') {
+      if (a.manualValueCents == null) return b.manualValueCents == null ? 0 : 1;
+      if (b.manualValueCents == null) return -1;
+      return sort === 'value-high'
+        ? b.manualValueCents - a.manualValueCents : a.manualValueCents - b.manualValueCents;
+    }
+    if (sort === 'player-asc' || sort === 'player-desc') {
+      const order = String(a.player || '').localeCompare(String(b.player || ''), undefined, { sensitivity: 'base', numeric: true });
+      return sort === 'player-asc' ? order : -order;
+    }
+    return 0;
+  });
+}
+
 function renderCards() {
   const query = $('filter').value.trim().toLowerCase();
-  const cards = state.cards.filter((card) =>
+  const cards = sortCards(state.cards.filter((card) =>
     [card.player, card.sport, card.year, card.setName, card.cardNumber, card.parallel]
-      .some((value) => String(value || '').toLowerCase().includes(query)));
+      .some((value) => String(value || '').toLowerCase().includes(query))));
   $('collection-title').textContent = `${state.owner}'s collection`;
   $('count').textContent = state.cards.length;
   $('empty').hidden = cards.length > 0;
   $('empty-title').textContent = query ? 'No cards match that search.' : 'A little room for a first.';
   $('empty-description').textContent = query ? 'Try another player, set, or card number.' : 'Use Add a card to get started.';
-  const pinnedCards = state.cards.filter((card) => card.pinned);
+  const pinnedCards = sortCards(state.cards.filter((card) => card.pinned));
   $('favorites-count').textContent = pinnedCards.length;
   $('favorites-empty').hidden = pinnedCards.length > 0;
   function cardMarkup(card) {
@@ -387,6 +405,7 @@ async function perform(action) {
 $('add-card').addEventListener('click', () => openCard(null));
 $('new-card').addEventListener('click', () => openCard(null));
 $('filter').addEventListener('input', renderCards);
+$('sort').addEventListener('change', renderCards);
 $('theme-toggle').addEventListener('click', () => {
   const dark = document.body.classList.toggle('dark');
   $('theme-toggle').setAttribute('aria-pressed', String(dark));

@@ -3,7 +3,8 @@ import cors from 'cors';
 import express from 'express';
 import multer from 'multer';
 import { createClient } from '@supabase/supabase-js';
-import { averageAskingPrice, cardSightSuggestion, confirmedSaleAverage, InputError, OWNERS, SPORTS, toCard, validateCard } from './domain.js';
+import { averageAskingPrice, confirmedSaleAverage, InputError, OWNERS, toCard, validateCard } from './domain.js';
+import { identifyCard, IdentificationError } from './identify.js';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -188,68 +189,14 @@ app.post('/api/identify', (request, response, next) => {
 }, async (request, response, next) => {
   if (!request.file) return response.status(400).json({ error: 'Choose a card photo first.' });
   try {
-    if (process.env.CARDSIGHT_API_KEY) {
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(request.file.mimetype)) {
-        return response.status(400).json({ error: 'CardSight needs a JPG, PNG, or WEBP photo.' });
-      }
-      const sport = request.body.sport;
-      if (sport && !SPORTS.includes(sport)) return response.status(400).json({ error: 'Choose Baseball or Basketball.' });
-      const endpoint = `https://api.cardsight.ai/v1/identify/card${sport ? `/${sport.toLowerCase()}` : ''}`;
-      const form = new FormData();
-      const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[request.file.mimetype];
-      form.append('image', new Blob([request.file.buffer], { type: request.file.mimetype }), `card-photo.${extension}`);
-      const upstream = await fetch(endpoint, { method: 'POST', headers: { 'X-Api-Key': process.env.CARDSIGHT_API_KEY }, body: form });
-      const data = await upstream.json();
-      if (!upstream.ok) {
-        return response.status(502).json({ error: `CardSight identification failed (${upstream.status}). Check the API key and usage limits.` });
-      }
-      try {
-        return response.json(cardSightSuggestion(data, sport));
-      } catch (error) {
-        return response.status(422).json({ error: error.message });
-      }
-    }
-    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
-    const upstream = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: 'Examine this trading card photo. Return only a JSON object with these string fields: sport (Baseball or Basketball only, or empty if unsure), player, year, setName, cardNumber, parallel, grade. Do not guess unreadable details; leave those fields empty. This is only a suggestion and must be checked by a person.' },
-            { inline_data: { mime_type: request.file.mimetype, data: request.file.buffer.toString('base64') } },
-          ],
-        }],
-        generationConfig: { responseMimeType: 'application/json' },
-      }),
-    });
-    const data = await upstream.json();
-    if (!upstream.ok) {
-      return response.status(502).json({ error: `Card identification provider failed (${upstream.status}): ${data.error?.message || 'request rejected'}` });
-    }
-    const text = data.candidates?.[0]?.content?.parts?.find((part) => part.text)?.text;
-    if (!text) return response.status(502).json({ error: 'The identification provider returned no card suggestion.' });
-    const suggestion = JSON.parse(text);
-    if (!suggestion || typeof suggestion !== 'object' || Array.isArray(suggestion)) {
-      return response.status(502).json({ error: 'The identification provider returned an invalid suggestion.' });
-    }
-    const sport = SPORTS.includes(suggestion.sport) ? suggestion.sport : '';
-    response.json({
-      suggestion: {
-        sport,
-        player: textField(suggestion.player, 120),
-        year: textField(suggestion.year, 12),
-        setName: textField(suggestion.setName, 120),
-        cardNumber: textField(suggestion.cardNumber, 40),
-        parallel: textField(suggestion.parallel, 80),
-        grade: textField(suggestion.grade, 40),
-      },
-      note: 'AI identification is a suggestion and can be wrong. Check every field before saving.',
-    });
+    response.json(await identifyCard({
+      file: request.file,
+      sport: request.body.sport,
+      cardSightApiKey: process.env.CARDSIGHT_API_KEY,
+      geminiApiKey: process.env.GEMINI_API_KEY,
+    }));
   } catch (error) {
-    if (error instanceof SyntaxError) {
-      return response.status(502).json({ error: 'The identification provider returned unreadable card details.' });
-    }
+    if (error instanceof IdentificationError) return response.status(error.status).json({ error: error.message });
     next(error);
   }
 });

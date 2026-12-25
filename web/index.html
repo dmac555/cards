@@ -54,6 +54,13 @@
         <div><p class="eyebrow">THE VAULT</p><h2><span id="collection-title"></span> <span id="count"></span></h2></div>
         <div class="toolbar">
           <label class="search-box"><span>⌕</span><input id="filter" type="search" placeholder="Search your cards" aria-label="Search your cards"></label>
+          <select class="sort-select" id="sort" aria-label="Sort collection">
+            <option value="newest">Newest first</option>
+            <option value="value-high">Highest value</option>
+            <option value="value-low">Lowest value</option>
+            <option value="player-asc">Alphabetical A–Z</option>
+            <option value="player-desc">Alphabetical Z–A</option>
+          </select>
           <button class="button button-dark" id="new-card">＋ New card</button>
         </div>
       </div>
@@ -83,7 +90,7 @@
         <div><span>Front</span><img id="photo-preview" class="photo-preview" alt="Front of card" hidden></div>
         <div><span>Back</span><img id="back-photo-preview" class="photo-preview" alt="Back of card" hidden></div>
       </div>
-      <p class="field-hint">Choose Front or Back before taking or uploading a photo. Suggest details sends the front photo to the configured identification service.</p>
+      <p class="field-hint">Choose Front or Back before taking or uploading a photo. Suggest details sends the front photo to the identification service. If CardSight fails, the photo may also be sent to Gemini.</p>
       <p class="field-hint" id="photo-hint">Photo suggestions need a separately configured identification service. You can enter details manually.</p>
       <form class="card-form" id="card-form">
         <label>Sport<select name="sport" required><option value="">Choose a sport</option><option>Baseball</option><option>Basketball</option></select></label>

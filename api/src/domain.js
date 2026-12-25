@@ -2,18 +2,19 @@ export const OWNERS = ['David', 'Ezra', 'Elijah'];
 export const SPORTS = ['Baseball', 'Basketball'];
 
 export class InputError extends Error {}
+export class CardSightResponseError extends Error {}
 
 export function cardSightSuggestion(data, sport = '') {
   if (!data || data.success !== true || !Array.isArray(data.detections)) {
-    throw new Error('CardSight returned an invalid identification response.');
+    throw new CardSightResponseError('CardSight returned an invalid identification response.');
   }
   if (data.detections.length !== 1 || (typeof data.detectedCount === 'number' && data.detectedCount !== 1)) {
-    throw new Error('CardSight could not identify exactly one card. Try a photo of one card inside the frame.');
+    throw new CardSightResponseError('CardSight could not identify exactly one card. Try a photo of one card inside the frame.');
   }
   const detection = data.detections[0];
   const card = detection?.card;
   if (!card || typeof card !== 'object' || Array.isArray(card)) {
-    throw new Error('CardSight returned invalid card details.');
+    throw new CardSightResponseError('CardSight returned invalid card details.');
   }
   const release = clean(card.releaseName, 120);
   const set = clean(card.setName, 120);
@@ -30,7 +31,7 @@ export function cardSightSuggestion(data, sport = '') {
     grade: gradeValue ? [company, gradeValue].filter(Boolean).join(' ').slice(0, 40) : '',
   };
   if (!suggestion.player && !suggestion.year && !suggestion.setName && !suggestion.cardNumber) {
-    throw new Error('CardSight did not identify this card. Try a clearer photo or enter its details manually.');
+    throw new CardSightResponseError('CardSight did not identify this card. Try a clearer photo or enter its details manually.');
   }
   const confidence = ['High', 'Medium', 'Low'].includes(detection.confidence) ? detection.confidence : '';
   return {

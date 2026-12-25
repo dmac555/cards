@@ -202,6 +202,37 @@ test('an incomplete numbered pair is not saved', async () => {
   assert.equal(backend.cards.size, 0);
 });
 
+test('sorts collection and pinned cards by value or player, keeping unpriced cards last', async () => {
+  const backend = createBackend();
+  for (const [player, value, pinned] of [
+    ['Zoe', 0, true], ['Alice', null, true], ['Bob', 1025, true], ['Cara', 1025, false],
+  ]) {
+    backend.cards.set(player, {
+      id: player, owner: 'David', sport: 'Baseball', player, manualValueCents: value, pinned, version: 1,
+    });
+  }
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  const names = (id) => [...page.element(id).innerHTML.matchAll(/class="card-title" role="heading" aria-level="3">([^<]+)</g)]
+    .map((match) => match[1]);
+  const select = (value) => {
+    page.element('sort').value = value;
+    page.element('sort').handlers.change();
+  };
+  assert.deepEqual(names('cards'), ['Zoe', 'Alice', 'Bob', 'Cara']);
+  select('value-high');
+  assert.deepEqual(names('cards'), ['Bob', 'Cara', 'Zoe', 'Alice']);
+  assert.deepEqual(names('favorites-cards'), ['Bob', 'Zoe', 'Alice']);
+  select('value-low');
+  assert.deepEqual(names('cards'), ['Zoe', 'Bob', 'Cara', 'Alice']);
+  select('player-asc');
+  assert.deepEqual(names('cards'), ['Alice', 'Bob', 'Cara', 'Zoe']);
+  select('player-desc');
+  assert.deepEqual(names('cards'), ['Zoe', 'Cara', 'Bob', 'Alice']);
+  select('newest');
+  assert.deepEqual(names('cards'), ['Zoe', 'Alice', 'Bob', 'Cara']);
+});
+
 test('front and back photos and values are shared, and transferring keeps the card', async () => {
   const backend = createBackend();
   const page = createPage(unusedCamera, { backend });

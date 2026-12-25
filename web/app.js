@@ -18,6 +18,7 @@ const state = {
   pricing: false,
   comps: new Map(),
   asks: new Map(),
+  loading: null,
   editing: null,
 };
 const fields = ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic'];
@@ -258,6 +259,7 @@ function renderCards() {
           ${visibleAsks.length ? `<details><summary>View ${visibleAsks.length} active listings</summary>${visibleAsks.map((listing) => `<a class="sold-comps-item" href="${escapeHtml(listing.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(listing.title)}</span><strong>${escapeHtml(formatValue(Math.round(listing.price * 100)))}</strong></a>`).join('')}</details>` : '<p>No active USD listings to show.</p>'}
           <p>Checked ${escapeHtml(new Date(currentAsks.checkedAt).toLocaleString())}.</p>
         </section>` : ''}
+        ${state.loading?.id === card.id ? `<p class="loading-indicator" role="status"><span class="loading-spinner" aria-hidden="true"></span>${state.loading.action === 'comps' ? 'Searching sold comparisons...' : 'Searching eBay asking prices...'}</p>` : ''}
         <div class="card-actions">
           <a class="ebay-search-link" href="${escapeHtml(ebaySearchUrl(card))}" target="_blank" rel="noopener noreferrer">Find on eBay ↗</a>
           ${state.soldComps ? `<button type="button" class="comps-button" data-action="comps" data-id="${id}" aria-label="${currentComps ? 'Refresh' : 'Find'} sold comps for ${escapeHtml(title(card))}">${currentComps ? 'Refresh sold comps' : 'Find sold comps'}</button>` : ''}
@@ -560,12 +562,18 @@ $('identify').addEventListener('click', () => perform(async () => {
   if (!photos.front.blob) throw new Error('Take or choose a front photo first.');
   form.append('photo', photos.front.blob, photos.front.blob.name || 'card.jpg');
   form.append('sport', $('card-form').elements.sport.value);
-  const data = await request('/api/identify', { method: 'POST', body: form });
-  if (!data.suggestion || typeof data.suggestion !== 'object') throw new Error('No card suggestion was returned.');
-  fields.filter((field) => !['notes', 'relic'].includes(field)).forEach((field) => {
-    if (data.suggestion[field]) $('card-form').elements[field].value = data.suggestion[field];
-  });
-  $('dialog-message').textContent = data.note || 'This is an AI suggestion. Check every field before saving.';
+  $('dialog-message').textContent = '';
+  $('identify-loading').hidden = false;
+  try {
+    const data = await request('/api/identify', { method: 'POST', body: form });
+    if (!data.suggestion || typeof data.suggestion !== 'object') throw new Error('No card suggestion was returned.');
+    fields.filter((field) => !['notes', 'relic'].includes(field)).forEach((field) => {
+      if (data.suggestion[field]) $('card-form').elements[field].value = data.suggestion[field];
+    });
+    $('dialog-message').textContent = data.note || 'This is an AI suggestion. Check every field before saving.';
+  } finally {
+    $('identify-loading').hidden = true;
+  }
 }));
 $('card-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -623,6 +631,7 @@ document.addEventListener('click', (event) => {
       if (query.trim().length < 4) throw new Error('Add more card details before searching sold comparisons.');
       const excludePsa = state.comps.get(card.id)?.excludePsa ?? true;
       state.comps.delete(card.id);
+      state.loading = { action: 'comps', id: card.id };
       renderCards();
       const previousNotice = $('notice').textContent;
       showMessage('notice', 'Searching eBay sold comparisons through CompSniper...');
@@ -632,9 +641,10 @@ document.addEventListener('click', (event) => {
           throw new Error('The online service returned invalid sold comparisons.');
         }
         state.comps.set(card.id, { ...result, excludePsa });
-        renderCards();
       } finally {
         showMessage('notice', previousNotice);
+        state.loading = null;
+        renderCards();
       }
       return;
     } else if (button.dataset.action === 'asks') {
@@ -642,6 +652,7 @@ document.addEventListener('click', (event) => {
       if (query.trim().length < 4) throw new Error('Add more card details before searching asking prices.');
       const excludePsa = state.asks.get(card.id)?.excludePsa ?? true;
       state.asks.delete(card.id);
+      state.loading = { action: 'asks', id: card.id };
       renderCards();
       const previousNotice = $('notice').textContent;
       showMessage('notice', 'Searching eBay active listings...');
@@ -649,9 +660,10 @@ document.addEventListener('click', (event) => {
         const result = await request('/api/pricing/search', jsonOptions('POST', { query }));
         if (!validAsks(result)) throw new Error('The online service returned invalid eBay listings.');
         state.asks.set(card.id, { ...result, query, excludePsa });
-        renderCards();
       } finally {
         showMessage('notice', previousNotice);
+        state.loading = null;
+        renderCards();
       }
       return;
     }

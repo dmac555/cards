@@ -79,6 +79,7 @@
         <label class="upload-area"><span id="photo-name">Or choose a photo</span><input type="file" id="photo" accept="image/jpeg,image/png,image/webp,image/gif"></label>
         <button type="button" class="button button-outline" id="identify" disabled>Suggest details</button>
       </div>
+      <p class="loading-indicator" id="identify-loading" role="status" hidden><span class="loading-spinner" aria-hidden="true"></span>Finding card details...</p>
       <div id="camera-panel" class="camera-panel" hidden>
         <div class="camera-view">
           <video id="camera-video" autoplay playsinline muted></video>

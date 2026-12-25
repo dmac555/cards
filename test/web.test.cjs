@@ -89,7 +89,7 @@ function createPage(getUserMedia, options = {}) {
     if (!elements.has(id)) {
       const handlers = {};
       elements.set(id, {
-        id, handlers, value: id === 'photo-side' ? 'front' : '', textContent: '', innerHTML: '', hidden: false,
+        id, handlers, value: id === 'photo-side' ? 'front' : '', textContent: '', innerHTML: '', hidden: id === 'identify-loading',
         disabled: false, files: [], dataset: {}, open: false, srcObject: null,
         videoWidth: 1200, videoHeight: 1800,
         getBoundingClientRect() {
@@ -389,6 +389,59 @@ test('asking prices are requested on demand, filtered locally, and never saved a
   await settle();
   assert.match(page.element('error').textContent, /eBay search failed/);
   assert.equal(backend.cards.get(id).manualValueCents, 5000);
+});
+
+test('provider loading indicators appear while requests run and clear on success or failure', async () => {
+  const backend = createBackend();
+  const id = '11111111-1111-4111-8111-111111111111';
+  backend.cards.set(id, { id, owner: 'David', sport: 'Baseball', player: 'Player', version: 1 });
+  const fetch = backend.fetch;
+  let finish;
+  backend.fetch = async (url, options = {}) => {
+    if (url.endsWith('/api/status')) {
+      return { ok: true, json: async () => ({
+        sharedCollectionsEnabled: true, cardDetailsVersion: 1,
+        identificationAvailable: true, soldCompsAvailable: true, pricingAvailable: true,
+      }) };
+    }
+    if (url.endsWith('/api/comps/search') || url.endsWith('/api/pricing/search') || url.endsWith('/api/identify')) {
+      return new Promise((resolve) => { finish = resolve; });
+    }
+    return fetch(url, options);
+  };
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  page.click('comps', id);
+  await settle();
+  assert.match(page.element('cards').innerHTML, /loading-spinner[\s\S]*Searching sold comparisons/);
+  finish({ ok: true, json: async () => ({
+    query: 'Player', sales: [], averageCents: null, averageCount: 0, omittedCount: 0,
+    checkedAt: '2026-03-10T12:00:00Z',
+  }) });
+  await settle();
+  assert.doesNotMatch(page.element('cards').innerHTML, /loading-spinner/);
+  assert.match(page.element('cards').innerHTML, /No sold listings to show/);
+
+  page.click('asks', id);
+  await settle();
+  assert.match(page.element('cards').innerHTML, /loading-spinner[\s\S]*Searching eBay asking prices/);
+  finish({ ok: false, status: 502, json: async () => ({ error: 'Search failed.' }) });
+  await settle();
+  assert.doesNotMatch(page.element('cards').innerHTML, /loading-spinner/);
+  assert.match(page.element('error').textContent, /Search failed/);
+
+  page.element('add-card').handlers.click();
+  page.element('photo').files = [new Blob(['front'], { type: 'image/jpeg' })];
+  page.element('photo').handlers.change();
+  page.element('identify').handlers.click();
+  await settle();
+  assert.equal(page.element('identify-loading').hidden, false);
+  assert.equal(page.element('identify').disabled, true);
+  finish({ ok: false, status: 502, json: async () => ({ error: 'Identification failed.' }) });
+  await settle();
+  assert.equal(page.element('identify-loading').hidden, true);
+  assert.match(page.element('dialog-message').textContent, /Identification failed/);
+  assert.equal(page.element('identify').disabled, false);
 });
 
 test('front and back photos and values are shared, and transferring keeps the card', async () => {

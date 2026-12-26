@@ -9,18 +9,56 @@ const geminiResponse = () => response({
   candidates: [{ content: { parts: [{ text: JSON.stringify({ player: 'Player', sport: 'Basketball' }) }] } }],
 });
 
-test('a successful CardSight result does not call Gemini', async () => {
+test('a high-confidence CardSight result does not call Gemini', async () => {
   const calls = [];
   const result = await identifyCard({
     ...options,
     fetchImpl: async (url) => {
       calls.push(url);
-      return response({ success: true, detections: [{ card: { name: 'Player' } }] });
+      return response({ success: true, detections: [{ confidence: 'High', card: { name: 'Player' } }] });
     },
   });
   assert.equal(calls.length, 1);
   assert.match(calls[0], /cardsight/);
   assert.match(result.note, /CardSight suggestion/);
+});
+
+test('CardSight results without high confidence fall back to Gemini', async (t) => {
+  for (const [confidence, expected] of [['Medium', 'medium'], ['Low', 'low'], [undefined, 'unknown'], ['unexpected', 'unknown']]) {
+    await t.test(expected + (confidence || ''), async () => {
+      const calls = [];
+      const result = await identifyCard({
+        ...options,
+        fetchImpl: async (url, request) => {
+          calls.push({ url, request });
+          return url.includes('cardsight')
+            ? response({ success: true, detections: [{ confidence, card: { name: 'CardSight player' } }] })
+            : geminiResponse();
+        },
+      });
+      assert.equal(calls.length, 2);
+      assert.match(calls[1].url, /generativelanguage/);
+      assert.equal(JSON.parse(calls[1].request.body).contents[0].parts[1].inline_data.data, file.buffer.toString('base64'));
+      assert.equal(result.suggestion.player, 'Player');
+      assert.match(result.note, new RegExp(`${expected} confidence`));
+      assert.match(result.note, /Gemini was used instead/);
+    });
+  }
+});
+
+test('medium-confidence results are not returned when Gemini is unavailable or fails', async () => {
+  const cardSightResponse = () => response({
+    success: true, detections: [{ confidence: 'Medium', card: { name: 'CardSight player' } }],
+  });
+  await assert.rejects(identifyCard({
+    ...options, geminiApiKey: '', fetchImpl: async () => cardSightResponse(),
+  }), (error) => error instanceof IdentificationError && error.status === 422
+    && /medium confidence/.test(error.message) && /not configured/.test(error.message));
+  await assert.rejects(identifyCard({
+    ...options,
+    fetchImpl: async (url) => url.includes('cardsight') ? cardSightResponse() : response({}, 503),
+  }), (error) => error instanceof IdentificationError
+    && /medium confidence/.test(error.message) && /Gemini fallback failed/.test(error.message));
 });
 
 test('CardSight failures retry the same photo with Gemini and identify the fallback', async (t) => {

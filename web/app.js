@@ -4,6 +4,8 @@ const $ = (id) => document.getElementById(id);
 const apiUrl = String(window.CARD_API_URL || '').replace(/\/+$/, '');
 let cameraStream = null;
 let cameraRequest = 0;
+let modalScrollY = 0;
+let previousBodyTop = '';
 const photos = { front: { blob: null, url: '' }, back: { blob: null, url: '' } };
 const owners = ['David', 'Elijah', 'Ezra'];
 const state = {
@@ -356,7 +358,12 @@ function openCard(card) {
     }
   }
   $('identify').disabled = true;
+  const scrollY = window.scrollY;
   $('card-dialog').showModal();
+  modalScrollY = scrollY;
+  previousBodyTop = document.body.style.top;
+  document.body.style.top = `-${scrollY}px`;
+  document.documentElement.classList.add('modal-open');
 }
 
 function stopCamera() {
@@ -487,7 +494,12 @@ $('theme-toggle').addEventListener('click', () => {
 });
 $('close-dialog').addEventListener('click', () => $('card-dialog').close());
 $('cancel-dialog').addEventListener('click', () => $('card-dialog').close());
-$('card-dialog').addEventListener('close', clearPhoto);
+$('card-dialog').addEventListener('close', () => {
+  clearPhoto();
+  document.documentElement.classList.remove('modal-open');
+  document.body.style.top = previousBodyTop;
+  window.scrollTo(0, modalScrollY);
+});
 $('card-dialog').addEventListener('cancel', (event) => {
   if (state.busy) event.preventDefault();
 });

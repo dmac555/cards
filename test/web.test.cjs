@@ -114,9 +114,15 @@ function createPage(getUserMedia, options = {}) {
   );
   form.reset = () => { for (const field of Object.values(form.elements)) { field.value = ''; field.checked = false; } };
   let dark = true;
+  const rootClasses = new Set();
   const document = {
     hidden: false,
-    body: { classList: { toggle() { dark = !dark; return dark; } } },
+    documentElement: { classList: {
+      add(name) { rootClasses.add(name); },
+      remove(name) { rootClasses.delete(name); },
+      contains(name) { return rootClasses.has(name); },
+    } },
+    body: { style: { top: '' }, classList: { toggle() { dark = !dark; return dark; } } },
     getElementById: element,
     querySelectorAll: () => [],
     addEventListener(name, callback) { documentHandlers[name] = callback; },
@@ -132,8 +138,12 @@ function createPage(getUserMedia, options = {}) {
   const urls = class extends URL {};
   urls.createObjectURL = () => 'blob:temporary-photo';
   urls.revokeObjectURL = (url) => revoked.push(url);
+  const window = {
+    CARD_API_URL: 'https://example.test', scrollY: options.scrollY ?? 0,
+    scrollTo(_x, y) { this.scrollY = y; },
+  };
   const context = {
-    document, window: { CARD_API_URL: 'https://example.test' }, navigator: { mediaDevices: { getUserMedia } },
+    document, window, navigator: { mediaDevices: { getUserMedia } },
     URL: urls, Blob, FormData, Intl, confirm: () => true, localStorage,
     Image: class {
       naturalWidth = 1200;
@@ -147,11 +157,34 @@ function createPage(getUserMedia, options = {}) {
   function click(action, id) {
     documentHandlers.click({ target: { closest: (selector) => selector === '.card-grid' ? {} : { dataset: { action, id } } } });
   }
-  return { element, documentHandlers, revoked, drawings, saved, backend, click };
+  return { element, document, window, documentHandlers, revoked, drawings, saved, backend, click };
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const unusedCamera = async () => { throw new Error('not used'); };
+
+test('opening and closing either card dialog preserves the page scroll position', async () => {
+  const backend = createBackend();
+  backend.cards.set('existing', { id: 'existing', owner: 'David', sport: 'Baseball', player: 'Player', version: 1 });
+  const page = createPage(unusedCamera, { backend, scrollY: 420 });
+  await settle();
+  page.document.body.style.top = '2px';
+
+  for (const [open, close] of [
+    [() => page.element('add-card').handlers.click(), () => page.element('cancel-dialog').handlers.click()],
+    [() => page.click('edit', 'existing'), () => page.element('close-dialog').handlers.click()],
+    [() => page.element('new-card').handlers.click(), () => page.element('card-dialog').close()],
+  ]) {
+    open();
+    assert.equal(page.document.documentElement.classList.contains('modal-open'), true);
+    assert.equal(page.document.body.style.top, '-420px');
+    page.window.scrollY = 0;
+    close();
+    assert.equal(page.document.documentElement.classList.contains('modal-open'), false);
+    assert.equal(page.document.body.style.top, '2px');
+    assert.equal(page.window.scrollY, 420);
+  }
+});
 
 test('card details appear in titles and survive editing on another device', async () => {
   const backend = createBackend();

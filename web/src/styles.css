@@ -11,6 +11,8 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; min-width: 320px; min-height: 100vh; }
+html.modal-open { overflow: hidden; }
+html.modal-open body { position: fixed; left: 0; width: 100%; overflow: hidden; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .5; }
@@ -137,7 +139,7 @@ dialog.modal::backdrop { background: #0a0b0d99; }
 .modal-heading { display: flex; flex-shrink: 0; align-items: start; justify-content: space-between; }
 .modal-heading h2 { margin: 0; font-size: 25px; }
 .modal-heading > button { border: 0; background: none; color: var(--muted); font-size: 26px; }
-.modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.modal-body { min-width: 0; min-height: 0; padding: 0 5px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .modal-footer { flex-shrink: 0; }
 .modal-footer #dialog-message:empty { display: none; }
 .photo-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; }
@@ -158,10 +160,10 @@ dialog.modal::backdrop { background: #0a0b0d99; }
 .photo-panel label:not(.upload-area) { color: var(--muted); font-size: 12px; }
 .field-hint { margin: 10px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .card-form { display: grid; gap: 12px; margin-top: 16px; }
-.card-form label { display: grid; gap: 6px; color: #333a45; font-size: 12px; font-weight: 600; }
+.card-form label { display: grid; min-width: 0; gap: 6px; color: #333a45; font-size: 12px; font-weight: 600; }
 .card-form input, .card-form select, .card-form textarea { min-width: 0; padding: 10px 12px; border: 1px solid #d5dce5; border-radius: 8px; background: #fff; color: #0a0b0d; font-size: 14px; }
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.numbered-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 8px; }
+.form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.numbered-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; }
 .numbered-row > span { padding-bottom: 10px; }
 .card-form .checkbox-label { display: flex; align-items: center; gap: 8px; }
 .modal-actions { display: flex; justify-content: end; gap: 8px; margin-top: 8px; }
@@ -205,4 +207,7 @@ body.dark .remove-button { color: #ffb6b6; }
   .market-search input { min-width: 150px; }
   .footer { flex-direction: column; }
   dialog.modal { padding: 20px; }
+}
+@media (max-width: 560px), (hover: none) and (pointer: coarse) {
+  .card-form input, .card-form select, .card-form textarea, .photo-panel select { font-size: 16px; }
 }

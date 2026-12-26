@@ -8,6 +8,7 @@ export class IdentificationError extends Error {
 }
 
 class CardSightError extends IdentificationError {}
+class CardSightConfidenceError extends CardSightError {}
 
 async function requestJson(fetchImpl, url, options, provider, ErrorType) {
   let upstream;
@@ -36,12 +37,20 @@ async function identifyWithCardSight(file, sport, apiKey, fetchImpl) {
   const data = await requestJson(fetchImpl, endpoint, {
     method: 'POST', headers: { 'X-Api-Key': apiKey }, body: form,
   }, 'CardSight', CardSightError);
+  let result;
   try {
-    return cardSightSuggestion(data, sport);
+    result = cardSightSuggestion(data, sport);
   } catch (error) {
     if (!(error instanceof CardSightResponseError) && !(error instanceof InputError)) throw error;
     throw new CardSightError(error instanceof InputError ? 'CardSight returned invalid card details.' : error.message, 422);
   }
+  const confidence = typeof data.detections[0].confidence === 'string'
+    ? data.detections[0].confidence.trim().toLowerCase() : '';
+  if (confidence !== 'high') {
+    const level = ['medium', 'low'].includes(confidence) ? confidence : 'unknown';
+    throw new CardSightConfidenceError(`CardSight returned ${level} confidence; only high-confidence results are used.`, 422);
+  }
+  return result;
 }
 
 async function identifyWithGemini(file, apiKey, fetchImpl) {
@@ -97,10 +106,11 @@ export async function identifyCard({ file, sport, cardSightApiKey, geminiApiKey,
     } catch (error) {
       if (!(error instanceof CardSightError)) throw error;
       if (!geminiApiKey) throw new IdentificationError(`${error.message} Gemini fallback is not configured.`, error.status);
-      console.warn('CardSight identification failed; trying Gemini:', error.message);
+      console.warn('CardSight identification was not used; trying Gemini:', error.message);
       try {
         const result = await identifyWithGemini(file, geminiApiKey, fetchImpl);
-        return { ...result, note: `CardSight failed; Gemini was used instead. ${result.note}` };
+        const reason = error instanceof CardSightConfidenceError ? error.message : 'CardSight failed;';
+        return { ...result, note: `${reason} Gemini was used instead. ${result.note}` };
       } catch (geminiError) {
         if (!(geminiError instanceof IdentificationError)) throw geminiError;
         throw new IdentificationError(`CardSight failed: ${error.message} Gemini fallback failed: ${geminiError.message}`);

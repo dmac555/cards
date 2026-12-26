@@ -6,7 +6,7 @@ A plain HTML, CSS, and JavaScript site for David, Ezra, and Elijah's baseball an
 
 Cards, front and back photos, manual values, value history, and favorites require a separately hosted API connected to Supabase. Until shared storage is configured and reachable, the app cannot load or save cards; it does not silently save new cards on the device. Only the last selected collector is remembered in browser storage. Dark mode is the default; changing it lasts for the current page session.
 
-Select a card's picture or information to view or edit details, choose a collector to transfer it, or add front and back photos. Both photos appear side by side when available. Sort the collection and pinned cards by newest, manually entered value, or player name; cards without values appear last in either value order. Cards can include a parallel/refractor, numbered pair (both numbers), relic description, and autograph checkbox; entered details appear in the card title. The Value section totals the selected person's manually entered USD estimates. Its history records changes to the total, including cards added, removed, or transferred. Cards without a value are excluded. This is not live market data or a measure of investment performance. Photos are reduced in size before upload. The app refreshes the collection periodically; if a card has changed elsewhere, an edit or deletion is rejected instead of overwriting it.
+Select a card's picture or information to view or edit details, choose a collector to transfer it, or add front and back photos. Both photos appear side by side when available. Sort the collection and pinned cards by newest, manually entered value, or player name; cards without values appear last in either value order. Cards can include a parallel/refractor, numbered pair (both numbers), relic description, and autograph and Rookie checkboxes; entered details appear in the card title. Entering "rookie" in notes checks Rookie automatically; you can also change the checkbox yourself. The Value section totals the selected person's manually entered USD estimates. Its history records changes to the total, including cards added, removed, or transferred. Cards without a value are excluded. This is not live market data or a measure of investment performance. Photos are reduced in size before upload. The app refreshes the collection periodically; if a card has changed elsewhere, an edit or deletion is rejected instead of overwriting it.
 
 Earlier versions saved cards in the browser. After shared storage is connected, **Import previously saved cards** uploads those cards from the current browser without overwriting existing shared IDs. Repeat on each device that has old cards. Import preserves current card details, values, and any saved photos, but not old portfolio history. It keeps the old browser data as a backup; importing again after deleting a shared card may restore it. Review before clearing browser data.
 
@@ -15,6 +15,8 @@ Shared storage is **disabled by default**. With no login, selecting a name does 
 `api/supabase/schema.sql` is intended for a **new dedicated project**, not an existing installation. Review and approve it before applying: it creates `public.cards` and `public.portfolio_events`, triggers and an index, enables row-level security, and creates no public table policies. The API uses a server-only service-role key and bypasses RLS.
 
 For an existing installation, `api/supabase/add-card-details.sql` is a one-time additive migration: it adds numbered, relic, and autograph columns with empty defaults, preserving existing cards. It does not change access policies. Back up the database, review and approve the migration before running it, then deploy the updated API before the frontend. The frontend refuses to load or save cards until the updated API is available. If frontend deployment happens first, wait for the API deployment and reload.
+
+`api/supabase/add-rookie.sql` is a one-time migration that adds a Rookie checkbox and checks it on existing cards with "rookie" in their notes, ignoring capitalization. Notes, values, and access policies are unchanged; matching cards' versions increase, so reopen any edits in progress. Back up and approve the migration before applying it, then deploy the updated API before the frontend. The new frontend requires the updated API to avoid silently losing Rookie data.
 
 ## Publishing the frontend
 
@@ -26,7 +28,7 @@ The files must first be committed to GitHub. Once the changes are committed:
 
 GitHub Pages is static-only. Publishing the frontend does not configure or deploy the API, connect Supabase, or enable photo identification. If Pages is already configured for GitHub Actions, a push to `main` can publish the frontend automatically.
 
-Each card has a **Find on eBay** link that searches its details for Buy It Now listings, sorted by price plus shipping on eBay. These are asking prices, not sold prices, and this link does not require the eBay API. Listings may be similar rather than exact matches, and taxes and shipping can vary. Existing stored provider histories are not deleted.
+Each card has a **Find on eBay** link that searches its details for Buy It Now listings, sorted by price plus shipping on eBay. The card editor also offers this link and, when configured, sold-comparison and asking-price searches using the currently entered details before saving. Search results are temporary and do not change the manual value. eBay listings are asking prices, not sold prices, and the link does not require the eBay API. Listings may be similar rather than exact matches, and taxes and shipping can vary. Existing stored provider histories are not deleted.
 
 ## Optional online features
 
@@ -47,7 +49,7 @@ Sold-comparison searches, asking-price searches, and photo suggestions show a lo
 
 Only after public read/write access and the database change have been approved:
 
-1. Create a new dedicated Supabase project. Review `api/supabase/schema.sql` and `api/supabase/add-card-details.sql` and run them in that order yourself in that new project.
+1. Create a new dedicated Supabase project. Review `api/supabase/schema.sql`, `api/supabase/add-card-details.sql`, and `api/supabase/add-rookie.sql` and run them in that order yourself in that new project.
 2. On the separate API host, configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as secrets.
 3. Set `ENABLE_SHARED_COLLECTIONS=true` and `PUBLIC_COLLECTIONS_ACK=I_UNDERSTAND_ANYONE_CAN_READ_AND_EDIT` on the API host.
 4. Configure the API's HTTPS URL in `web/config.js` and republish the frontend.

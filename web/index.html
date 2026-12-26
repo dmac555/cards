@@ -79,7 +79,10 @@
         <label class="upload-area"><span id="photo-name">Or choose a photo</span><input type="file" id="photo" accept="image/jpeg,image/png,image/webp,image/gif"></label>
         <button type="button" class="button button-outline" id="identify" disabled>Suggest details</button>
       </div>
+      <p class="field-hint" id="photo-instruction">Choose Front or Back before taking or uploading a photo.</p>
+      <p class="field-hint" id="identify-privacy">Suggest details sends the front photo to the identification service. If CardSight fails or does not report high confidence, the photo may also be sent to Gemini.</p>
       <p class="loading-indicator" id="identify-loading" role="status" hidden><span class="loading-spinner" aria-hidden="true"></span>Finding card details...</p>
+      <p class="field-hint" id="identify-message" role="status"></p>
       <div id="camera-panel" class="camera-panel" hidden>
         <div class="camera-view">
           <video id="camera-video" autoplay playsinline muted></video>
@@ -92,7 +95,6 @@
         <div><span>Front</span><img id="photo-preview" class="photo-preview" alt="Front of card" hidden></div>
         <div><span>Back</span><img id="back-photo-preview" class="photo-preview" alt="Back of card" hidden></div>
       </div>
-      <p class="field-hint">Choose Front or Back before taking or uploading a photo. Suggest details sends the front photo to the identification service. If CardSight fails or does not report high confidence, the photo may also be sent to Gemini.</p>
       <p class="field-hint" id="photo-hint">Photo suggestions need a separately configured identification service. You can enter details manually.</p>
       <form class="card-form" id="card-form">
         <label>Sport<select name="sport" required><option value="">Choose a sport</option><option>Baseball</option><option>Basketball</option></select></label>
@@ -103,6 +105,9 @@
         <div class="numbered-row"><label>Numbered<input name="serialNumber" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" placeholder="Number"></label><span aria-hidden="true">/</span><label>Out of<input name="serialTotal" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" placeholder="Total"></label></div>
         <label>Relic<input name="relic" maxlength="120" placeholder="Optional"></label>
         <label class="checkbox-label"><input name="autograph" type="checkbox"> Autograph</label>
+        <label class="checkbox-label"><input name="rookie" type="checkbox"> Rookie</label>
+        <div id="modal-market"></div>
+        <p class="field-hint" id="modal-market-message" role="status"></p>
         <label>Manual value (USD)<input name="manualValue" type="number" min="0" max="1000000000" step="0.01" placeholder="Optional"></label>
         <p class="field-hint" id="value-field-hint">Enter your own estimate; this is not a live market price.</p>
         <label>Collector<select name="collector"><option>David</option><option>Elijah</option><option>Ezra</option></select></label>

@@ -31,7 +31,7 @@ function createBackend(enabled = true) {
     const address = new URL(url);
     const method = options.method || 'GET';
     const body = options.body && typeof options.body === 'string' ? JSON.parse(options.body) : {};
-    if (address.pathname === '/api/status') return response({ sharedCollectionsEnabled: enabled, identificationAvailable: true, cardDetailsVersion: 1 });
+    if (address.pathname === '/api/status') return response({ sharedCollectionsEnabled: enabled, identificationAvailable: true, cardDetailsVersion: 1, rookieFieldVersion: 1 });
     if (address.pathname === '/api/cards' && method === 'GET') {
       const owner = address.searchParams.get('owner');
       return response({ cards: [...cards.values()].filter((card) => card.owner === owner).map(external), valueHistory: histories[owner] });
@@ -100,6 +100,7 @@ function createPage(getUserMedia, options = {}) {
         addEventListener(name, callback) { handlers[name] = callback; },
         setAttribute(name, value) { this[name] = value; },
         removeAttribute(name) { delete this[name]; },
+        querySelector() { return null; },
         showModal() { this.open = true; },
         close() { this.open = false; handlers.close?.(); },
         play: async () => {},
@@ -109,7 +110,7 @@ function createPage(getUserMedia, options = {}) {
   }
   const form = element('card-form');
   form.elements = Object.fromEntries(
-    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic', 'serialNumber', 'serialTotal', 'autograph', 'manualValue', 'collector']
+    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic', 'serialNumber', 'serialTotal', 'autograph', 'rookie', 'manualValue', 'collector']
       .map((name) => [name, { value: '', checked: false }]),
   );
   form.reset = () => { for (const field of Object.values(form.elements)) { field.value = ''; field.checked = false; } };
@@ -184,6 +185,81 @@ test('opening and closing either card dialog preserves the page scroll position'
     assert.equal(page.document.body.style.top, '2px');
     assert.equal(page.window.scrollY, 420);
   }
+});
+
+test('Rookie can be checked from notes, saved, and explicitly unchecked', async () => {
+  const backend = createBackend();
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  page.element('add-card').handlers.click();
+  assert.match(page.element('modal-market').innerHTML, /Find on eBay/);
+  const fields = page.element('card-form').elements;
+  fields.player.value = 'Player';
+  fields.sport.value = 'Baseball';
+  fields.notes.value = 'ROOKIE season';
+  page.element('card-form').handlers.input({ target: { name: 'notes', value: fields.notes.value } });
+  assert.equal(fields.rookie.checked, true);
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  const id = [...backend.cards.keys()][0];
+  assert.equal(backend.cards.get(id).rookie, true);
+  assert.match(page.element('cards').innerHTML, /Rookie/);
+  page.click('edit', id);
+  assert.equal(fields.rookie.checked, true);
+  fields.rookie.checked = false;
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(backend.cards.get(id).rookie, false);
+  page.click('edit', id);
+  assert.equal(fields.rookie.checked, false);
+  assert.equal(fields.notes.value, 'ROOKIE season');
+});
+
+test('modal searches use unsaved details without changing the saved card', async () => {
+  const backend = createBackend();
+  const fetch = backend.fetch;
+  const queries = [];
+  backend.fetch = async (url, options = {}) => {
+    if (url.endsWith('/api/status')) return { ok: true, json: async () => ({
+      sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, soldCompsAvailable: true, pricingAvailable: true,
+    }) };
+    if (url.endsWith('/api/comps/search') || url.endsWith('/api/pricing/search')) {
+      const { query } = JSON.parse(options.body);
+      queries.push(query);
+      return { ok: true, json: async () => url.endsWith('/api/comps/search')
+        ? { query, averageCents: 3000, averageCount: 2, omittedCount: 0, checkedAt: '2026-03-10T12:00:00Z',
+          sales: [
+            { id: '1', title: 'Card', date: '2026-03-09', priceCents: 1000, priceNote: '', url: 'https://www.ebay.com/itm/1' },
+            { id: '2', title: 'PSA 10 Card', date: '2026-03-09', priceCents: 5000, priceNote: '', url: 'https://www.ebay.com/itm/2' },
+          ] }
+        : { priceType: 'active_listing_asking_price', checkedAt: '2026-03-10T12:00:00Z',
+          listings: [{ title: 'Card', price: 20, currency: 'USD', url: 'https://www.ebay.com/itm/2' }] } };
+    }
+    return fetch(url, options);
+  };
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  page.element('add-card').handlers.click();
+  const fields = page.element('card-form').elements;
+  fields.player.value = 'Player';
+  fields.rookie.checked = true;
+  page.element('card-form').handlers.input({ target: { name: 'player' } });
+  assert.match(page.element('modal-market').innerHTML, /Player\+rookie/);
+  for (const action of ['comps', 'asks']) {
+    page.element('modal-market').handlers.click({ target: { closest: () => ({ dataset: { action } }) } });
+    await settle();
+  }
+  assert.deepEqual(queries, ['Player rookie', 'Player rookie']);
+  assert.match(page.element('modal-market').innerHTML, /Average: \$10\.00/);
+  assert.match(page.element('modal-market').innerHTML, /Average asking price: \$20\.00/);
+  page.element('modal-market').handlers.change({ target: { dataset: { action: 'exclude-psa' }, checked: false } });
+  assert.match(page.element('modal-market').innerHTML, /Average: \$30\.00/);
+  assert.equal(queries.length, 2);
+  assert.equal(backend.cards.size, 0);
+  fields.player.value = 'Another player';
+  page.element('card-form').handlers.input({ target: { name: 'player' } });
+  assert.doesNotMatch(page.element('modal-market').innerHTML, /Average:/);
+  assert.doesNotMatch(page.element('modal-market').innerHTML, /Average asking price/);
 });
 
 test('card details appear in titles and survive editing on another device', async () => {
@@ -280,7 +356,7 @@ test('sold comps are searched only on demand and never change saved values', asy
   backend.fetch = async (url, options = {}) => {
     if (url.endsWith('/api/status')) {
       return { ok: true, json: async () => ({
-        sharedCollectionsEnabled: true, cardDetailsVersion: 1, soldCompsAvailable: true,
+        sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, soldCompsAvailable: true,
       }) };
     }
     if (url.endsWith('/api/comps/search')) {
@@ -375,7 +451,7 @@ test('asking prices are requested on demand, filtered locally, and never saved a
   backend.fetch = async (url, options = {}) => {
     if (url.endsWith('/api/status')) {
       return { ok: true, json: async () => ({
-        sharedCollectionsEnabled: true, cardDetailsVersion: 1, pricingAvailable: true,
+        sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, pricingAvailable: true,
       }) };
     }
     if (url.endsWith('/api/pricing/search')) {
@@ -433,7 +509,7 @@ test('provider loading indicators appear while requests run and clear on success
   backend.fetch = async (url, options = {}) => {
     if (url.endsWith('/api/status')) {
       return { ok: true, json: async () => ({
-        sharedCollectionsEnabled: true, cardDetailsVersion: 1,
+        sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1,
         identificationAvailable: true, soldCompsAvailable: true, pricingAvailable: true,
       }) };
     }
@@ -464,17 +540,28 @@ test('provider loading indicators appear while requests run and clear on success
   assert.match(page.element('error').textContent, /Search failed/);
 
   page.element('add-card').handlers.click();
+  assert.equal(page.element('photo-instruction').hidden, false);
   page.element('photo').files = [new Blob(['front'], { type: 'image/jpeg' })];
   page.element('photo').handlers.change();
+  assert.equal(page.element('photo-instruction').hidden, true);
+  assert.equal(page.element('identify-privacy').hidden, false);
   page.element('identify').handlers.click();
   await settle();
+  assert.equal(page.element('identify-privacy').hidden, true);
   assert.equal(page.element('identify-loading').hidden, false);
   assert.equal(page.element('identify').disabled, true);
   finish({ ok: false, status: 502, json: async () => ({ error: 'Identification failed.' }) });
   await settle();
   assert.equal(page.element('identify-loading').hidden, true);
-  assert.match(page.element('dialog-message').textContent, /Identification failed/);
+  assert.match(page.element('identify-message').textContent, /Identification failed/);
   assert.equal(page.element('identify').disabled, false);
+  page.element('identify').handlers.click();
+  await settle();
+  finish({ ok: true, json: async () => ({ suggestion: { player: 'Suggested' }, note: 'CardSight suggestion.' }) });
+  await settle();
+  assert.equal(page.element('identify-message').textContent, 'CardSight suggestion.');
+  assert.equal(page.element('dialog-message').textContent, '');
+  assert.equal(page.element('card-form').elements.player.value, 'Suggested');
 });
 
 test('front and back photos and values are shared, and transferring keeps the card', async () => {
@@ -618,11 +705,11 @@ test('unavailable shared storage disables saving instead of saving locally', asy
   assert.equal(page.saved.size, 0);
 });
 
-test('an older API cannot silently discard the new card details', async () => {
+test('an older API cannot silently discard Rookie details', async () => {
   const backend = createBackend();
   const fetch = backend.fetch;
   backend.fetch = async (url, options) => url.endsWith('/api/status')
-    ? { ok: true, json: async () => ({ sharedCollectionsEnabled: true }) }
+    ? { ok: true, json: async () => ({ sharedCollectionsEnabled: true, cardDetailsVersion: 1 }) }
     : fetch(url, options);
   const page = createPage(unusedCamera, { backend });
   await settle();

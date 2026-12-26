@@ -41,8 +41,9 @@ jobs:
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "create role service_role bypassrls" \
             -f api/supabase/schema.sql \
-            -c "insert into public.cards (id, owner, sport, player) values ('22222222-2222-4222-8222-222222222222', 'David', 'Baseball', 'Existing card')" \
+            -c "insert into public.cards (id, owner, sport, player, notes) values ('22222222-2222-4222-8222-222222222222', 'David', 'Baseball', 'Existing card', 'ROOKIE season')" \
             -f api/supabase/add-card-details.sql \
+            -f api/supabase/add-rookie.sql \
             -f api/test/schema.test.sql
       - uses: actions/upload-pages-artifact@v3
         with:

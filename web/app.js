@@ -22,6 +22,9 @@ const state = {
   asks: new Map(),
   loading: null,
   editing: null,
+  modalComps: null,
+  modalAsks: null,
+  modalLoading: '',
 };
 const fields = ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic'];
 
@@ -34,7 +37,7 @@ function escapeHtml(value) {
 function title(card) {
   return [card.year, card.setName, card.player, card.cardNumber && `#${card.cardNumber}`, card.parallel,
     card.serialNumber && card.serialTotal && `${card.serialNumber}/${card.serialTotal}`,
-    card.relic && `Relic: ${card.relic}`, card.autograph && 'Autograph']
+    card.relic && `Relic: ${card.relic}`, card.autograph && 'Autograph', card.rookie && 'Rookie']
     .filter(Boolean).join(' · ');
 }
 
@@ -59,6 +62,9 @@ function setBusy(value) {
   document.querySelectorAll('.card-grid button, .card-grid input[data-action^="exclude-psa"]').forEach((control) => {
     control.disabled = value || !state.ready;
   });
+  document.querySelectorAll('#modal-market button, #modal-market input').forEach((control) => {
+    control.disabled = value;
+  });
 }
 
 async function request(path, options = {}) {
@@ -80,7 +86,7 @@ function jsonOptions(method, body) {
 
 function ebaySearchUrl(card) {
   const url = new URL('https://www.ebay.com/sch/i.html');
-  url.searchParams.set('_nkw', [card.year, card.setName, card.player, card.cardNumber, card.parallel, card.grade].filter(Boolean).join(' '));
+  url.searchParams.set('_nkw', [card.year, card.setName, card.player, card.cardNumber, card.parallel, card.rookie && 'rookie', card.grade].filter(Boolean).join(' '));
   url.searchParams.set('LH_BIN', '1');
   url.searchParams.set('_sop', '15');
   return url.href;
@@ -88,7 +94,7 @@ function ebaySearchUrl(card) {
 
 function compsQuery(card) {
   return [card.year, card.setName, card.player, card.cardNumber, card.parallel,
-    card.serialTotal && `/${card.serialTotal}`, card.relic, card.autograph && 'autograph', card.grade]
+    card.serialTotal && `/${card.serialTotal}`, card.relic, card.autograph && 'autograph', card.rookie && 'rookie', card.grade]
     .filter(Boolean).join(' ').slice(0, 200);
 }
 
@@ -189,6 +195,41 @@ function sortCards(cards) {
   });
 }
 
+function marketResultsMarkup(card, comps, asks, id) {
+  const query = compsQuery(card);
+  const currentComps = comps?.query === query ? comps : null;
+  const sales = currentComps ? currentComps.sales.filter((sale) =>
+    !currentComps.excludePsa || !/\bpsa(?=\b|\d)/i.test(sale.title)) : [];
+  const prices = sales.flatMap((sale) => sale.priceCents == null ? [] : [sale.priceCents]);
+  const average = prices.length ? Math.round(prices.reduce((sum, price) => sum + price, 0) / prices.length) : null;
+  const currentAsks = asks?.query === query.slice(0, 180) ? asks : null;
+  const usdAsks = currentAsks ? currentAsks.listings.filter((listing) => listing.currency === 'USD') : [];
+  const visibleAsks = usdAsks.filter((listing) =>
+    !currentAsks.excludePsa || !/\bpsa(?=\b|\d)/i.test(listing.title));
+  const askCents = visibleAsks.map((listing) => Math.round(listing.price * 100));
+  const averageAsk = askCents.length ? Math.round(askCents.reduce((sum, price) => sum + price, 0) / askCents.length) : null;
+  return `${currentComps ? `<section class="sold-comps" aria-label="eBay sold comparisons">
+    <p><strong>CompSniper-reported eBay sold comparisons</strong></p>
+    <label class="comps-filter"><input type="checkbox" data-action="exclude-psa" data-id="${id}" ${currentComps.excludePsa ? 'checked' : ''}> Exclude titles mentioning PSA</label>
+    ${currentComps.excludePsa ? `<p>${currentComps.sales.length - sales.length} PSA-titled listings hidden. Titles may not identify every graded card.</p>` : ''}
+    <p>${average == null ? 'No usable USD prices for an average.' : `Average: ${escapeHtml(formatValue(average))} from ${prices.length} ${prices.length === 1 ? 'sale' : 'sales'}`}</p>
+    <p>Search: ${escapeHtml(currentComps.query)}. Results may be similar rather than exact; check each listing. Shipping is excluded. Prices are not your saved value.</p>
+    ${currentComps.matchQuality === 'similar' ? '<p>CompSniper marked these as similar matches.</p>' : ''}
+    ${currentComps.omittedCount ? `<p>${currentComps.omittedCount} incomplete listings omitted.</p>` : ''}
+    ${sales.length ? `<details><summary>View ${sales.length} sold listings</summary>${sales.map((sale) => `<a class="sold-comps-item" href="${escapeHtml(sale.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(sale.title)}<small>${escapeHtml(sale.date)}</small></span><strong>${sale.priceCents == null ? escapeHtml(sale.priceNote) : escapeHtml(formatValue(sale.priceCents))}</strong></a>`).join('')}</details>` : '<p>No sold listings to show.</p>'}
+    <p>Unconfirmed prices and unavailable Best Offers are excluded from the average. Checked ${escapeHtml(new Date(currentComps.checkedAt).toLocaleString())}.</p>
+  </section>` : ''}
+  ${currentAsks ? `<section class="sold-comps" aria-label="eBay active asking prices">
+    <p><strong>eBay active asking prices (not sold prices)</strong></p>
+    <label class="comps-filter"><input type="checkbox" data-action="exclude-psa-asks" data-id="${id}" ${currentAsks.excludePsa ? 'checked' : ''}> Exclude titles mentioning PSA</label>
+    ${currentAsks.excludePsa ? `<p>${usdAsks.length - visibleAsks.length} PSA-titled listings hidden. Titles may not identify every graded card.</p>` : ''}
+    <p>${averageAsk == null ? 'No usable USD asking prices for an average.' : `Average asking price: ${escapeHtml(formatValue(averageAsk))} from ${visibleAsks.length} ${visibleAsks.length === 1 ? 'listing' : 'listings'}`}</p>
+    <p>Search: ${escapeHtml(currentAsks.query)}. Listings may not match your card; check each one. Shipping and non-USD prices are excluded. This does not change your saved value.</p>
+    ${visibleAsks.length ? `<details><summary>View ${visibleAsks.length} active listings</summary>${visibleAsks.map((listing) => `<a class="sold-comps-item" href="${escapeHtml(listing.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(listing.title)}</span><strong>${escapeHtml(formatValue(Math.round(listing.price * 100)))}</strong></a>`).join('')}</details>` : '<p>No active USD listings to show.</p>'}
+    <p>Checked ${escapeHtml(new Date(currentAsks.checkedAt).toLocaleString())}.</p>
+  </section>` : ''}`;
+}
+
 function renderCards() {
   const query = $('filter').value.trim().toLowerCase();
   const cards = sortCards(state.cards.filter((card) =>
@@ -210,18 +251,9 @@ function renderCards() {
     const query = compsQuery(card);
     const comps = state.comps.get(card.id);
     const currentComps = comps?.query === query ? comps : null;
-    const sales = currentComps ? currentComps.sales.filter((sale) =>
-      !currentComps.excludePsa || !/\bpsa(?=\b|\d)/i.test(sale.title)) : [];
-    const prices = sales.flatMap((sale) => sale.priceCents == null ? [] : [sale.priceCents]);
-    const average = prices.length ? Math.round(prices.reduce((sum, price) => sum + price, 0) / prices.length) : null;
     const askQuery = query.slice(0, 180);
     const asks = state.asks.get(card.id);
     const currentAsks = asks?.query === askQuery ? asks : null;
-    const usdAsks = currentAsks ? currentAsks.listings.filter((listing) => listing.currency === 'USD') : [];
-    const visibleAsks = usdAsks.filter((listing) =>
-      !currentAsks.excludePsa || !/\bpsa(?=\b|\d)/i.test(listing.title));
-    const askCents = visibleAsks.map((listing) => Math.round(listing.price * 100));
-    const averageAsk = askCents.length ? Math.round(askCents.reduce((sum, price) => sum + price, 0) / askCents.length) : null;
     return `<article class="collection-card">
       <button type="button" class="card-cover ${card.sport === 'Basketball' ? 'basketball' : ''}" data-action="edit" data-id="${id}" aria-label="View details for ${escapeHtml(title(card))}">
         ${photo || backPhoto ? `<span class="card-photos">
@@ -241,26 +273,7 @@ function renderCards() {
           </button>
           <div class="title-actions"><button class="pin-button" data-action="pin" data-id="${id}" aria-pressed="${Boolean(card.pinned)}" aria-label="${card.pinned ? 'Unpin' : 'Pin'} ${escapeHtml(title(card))}">${card.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div>
         </div>
-        ${currentComps ? `<section class="sold-comps" aria-label="eBay sold comparisons">
-          <p><strong>CompSniper-reported eBay sold comparisons</strong></p>
-          <label class="comps-filter"><input type="checkbox" data-action="exclude-psa" data-id="${id}" ${currentComps.excludePsa ? 'checked' : ''}> Exclude titles mentioning PSA</label>
-          ${currentComps.excludePsa ? `<p>${currentComps.sales.length - sales.length} PSA-titled listings hidden. Titles may not identify every graded card.</p>` : ''}
-          <p>${average == null ? 'No usable USD prices for an average.' : `Average: ${escapeHtml(formatValue(average))} from ${prices.length} ${prices.length === 1 ? 'sale' : 'sales'}`}</p>
-          <p>Search: ${escapeHtml(currentComps.query)}. Results may be similar rather than exact; check each listing. Shipping is excluded. Prices are not your saved value.</p>
-          ${currentComps.matchQuality === 'similar' ? '<p>CompSniper marked these as similar matches.</p>' : ''}
-          ${currentComps.omittedCount ? `<p>${currentComps.omittedCount} incomplete listings omitted.</p>` : ''}
-          ${sales.length ? `<details><summary>View ${sales.length} sold listings</summary>${sales.map((sale) => `<a class="sold-comps-item" href="${escapeHtml(sale.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(sale.title)}<small>${escapeHtml(sale.date)}</small></span><strong>${sale.priceCents == null ? escapeHtml(sale.priceNote) : escapeHtml(formatValue(sale.priceCents))}</strong></a>`).join('')}</details>` : '<p>No sold listings to show.</p>'}
-          <p>Unconfirmed prices and unavailable Best Offers are excluded from the average. Checked ${escapeHtml(new Date(currentComps.checkedAt).toLocaleString())}.</p>
-        </section>` : ''}
-        ${currentAsks ? `<section class="sold-comps" aria-label="eBay active asking prices">
-          <p><strong>eBay active asking prices (not sold prices)</strong></p>
-          <label class="comps-filter"><input type="checkbox" data-action="exclude-psa-asks" data-id="${id}" ${currentAsks.excludePsa ? 'checked' : ''}> Exclude titles mentioning PSA</label>
-          ${currentAsks.excludePsa ? `<p>${usdAsks.length - visibleAsks.length} PSA-titled listings hidden. Titles may not identify every graded card.</p>` : ''}
-          <p>${averageAsk == null ? 'No usable USD asking prices for an average.' : `Average asking price: ${escapeHtml(formatValue(averageAsk))} from ${visibleAsks.length} ${visibleAsks.length === 1 ? 'listing' : 'listings'}`}</p>
-          <p>Search: ${escapeHtml(currentAsks.query)}. Listings may not match your card; check each one. Shipping and non-USD prices are excluded. This does not change your saved value.</p>
-          ${visibleAsks.length ? `<details><summary>View ${visibleAsks.length} active listings</summary>${visibleAsks.map((listing) => `<a class="sold-comps-item" href="${escapeHtml(listing.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(listing.title)}</span><strong>${escapeHtml(formatValue(Math.round(listing.price * 100)))}</strong></a>`).join('')}</details>` : '<p>No active USD listings to show.</p>'}
-          <p>Checked ${escapeHtml(new Date(currentAsks.checkedAt).toLocaleString())}.</p>
-        </section>` : ''}
+        ${marketResultsMarkup(card, comps, asks, id)}
         ${state.loading?.id === card.id ? `<p class="loading-indicator" role="status"><span class="loading-spinner" aria-hidden="true"></span>${state.loading.action === 'comps' ? 'Searching sold comparisons...' : 'Searching eBay asking prices...'}</p>` : ''}
         <div class="card-actions">
           <a class="ebay-search-link" href="${escapeHtml(ebaySearchUrl(card))}" target="_blank" rel="noopener noreferrer">Find on eBay ↗</a>
@@ -330,6 +343,30 @@ async function loadCards(owner = state.owner) {
   if (changed) renderCards();
 }
 
+function draftCard() {
+  const form = $('card-form').elements;
+  return {
+    ...Object.fromEntries(fields.map((field) => [field, form[field].value.trim()])),
+    serialTotal: form.serialTotal.value.trim(),
+    autograph: form.autograph.checked,
+    rookie: form.rookie.checked,
+  };
+}
+
+function renderModalMarket() {
+  const card = draftCard();
+  const query = compsQuery(card);
+  const comps = state.modalComps?.query === query ? state.modalComps : null;
+  const asks = state.modalAsks?.query === query.slice(0, 180) ? state.modalAsks : null;
+  $('modal-market').innerHTML = `${marketResultsMarkup(card, comps, asks, '')}
+    ${state.modalLoading ? `<p class="loading-indicator" role="status"><span class="loading-spinner" aria-hidden="true"></span>${state.modalLoading === 'comps' ? 'Searching sold comparisons...' : 'Searching eBay asking prices...'}</p>` : ''}
+    <div class="card-actions">
+      <a class="ebay-search-link" href="${escapeHtml(ebaySearchUrl(card))}" target="_blank" rel="noopener noreferrer">Find on eBay ↗</a>
+      ${state.soldComps ? `<button type="button" class="comps-button" data-action="comps" ${state.busy ? 'disabled' : ''}>${comps ? 'Refresh sold comps' : 'Find sold comps'}</button>` : ''}
+      ${state.pricing ? `<button type="button" class="comps-button" data-action="asks" ${state.busy ? 'disabled' : ''}>${asks ? 'Refresh asking prices' : 'Find asking prices'}</button>` : ''}
+    </div>`;
+}
+
 function openCard(card) {
   clearPhoto();
   state.editing = card || null;
@@ -337,6 +374,13 @@ function openCard(card) {
   $('photo').value = '';
   $('photo-name').textContent = 'Add a card photo';
   $('dialog-message').textContent = '';
+  $('identify-message').textContent = '';
+  $('modal-market-message').textContent = '';
+  $('photo-instruction').hidden = Boolean(card?.hasPhoto || card?.hasBackPhoto);
+  $('identify-privacy').hidden = false;
+  state.modalComps = null;
+  state.modalAsks = null;
+  state.modalLoading = '';
   $('dialog-title').textContent = card ? 'Card details' : 'New card';
   $('card-form').elements.collector.value = card?.owner || state.owner;
   $('photo-side').value = 'front';
@@ -345,6 +389,7 @@ function openCard(card) {
     $('card-form').elements.serialNumber.value = card.serialNumber || '';
     $('card-form').elements.serialTotal.value = card.serialTotal || '';
     $('card-form').elements.autograph.checked = Boolean(card.autograph);
+    $('card-form').elements.rookie.checked = Boolean(card.rookie);
     if (card.manualValueCents != null) $('card-form').elements.manualValue.value = (card.manualValueCents / 100).toFixed(2);
     const photo = savedPhoto(card);
     if (photo) {
@@ -357,6 +402,7 @@ function openCard(card) {
       $('back-photo-preview').hidden = false;
     }
   }
+  renderModalMarket();
   $('identify').disabled = true;
   const scrollY = window.scrollY;
   $('card-dialog').showModal();
@@ -397,6 +443,9 @@ function setPhoto(blob, label) {
   preview.src = photos[side].url;
   preview.hidden = false;
   $('photo-name').textContent = label;
+  $('photo-instruction').hidden = true;
+  $('identify-privacy').hidden = false;
+  $('identify-message').textContent = '';
   $('identify').disabled = state.busy || !state.identify || !photos.front.blob;
 }
 
@@ -468,7 +517,7 @@ async function refreshAfterChange() {
   }
 }
 
-async function perform(action) {
+async function perform(action, messageId = 'dialog-message') {
   if (state.busy) return;
   showMessage('error', '');
   setBusy(true);
@@ -476,7 +525,7 @@ async function perform(action) {
     await action();
   } catch (error) {
     showMessage('error', error.message || 'The operation failed.');
-    if ($('card-dialog').open) $('dialog-message').textContent = error.message || 'The operation failed.';
+    if ($('card-dialog').open) $(messageId).textContent = error.message || 'The operation failed.';
   } finally {
     setBusy(false);
   }
@@ -575,6 +624,9 @@ $('identify').addEventListener('click', () => perform(async () => {
   form.append('photo', photos.front.blob, photos.front.blob.name || 'card.jpg');
   form.append('sport', $('card-form').elements.sport.value);
   $('dialog-message').textContent = '';
+  $('identify-message').textContent = '';
+  $('photo-instruction').hidden = true;
+  $('identify-privacy').hidden = true;
   $('identify-loading').hidden = false;
   try {
     const data = await request('/api/identify', { method: 'POST', body: form });
@@ -582,11 +634,53 @@ $('identify').addEventListener('click', () => perform(async () => {
     fields.filter((field) => !['notes', 'relic'].includes(field)).forEach((field) => {
       if (data.suggestion[field]) $('card-form').elements[field].value = data.suggestion[field];
     });
-    $('dialog-message').textContent = data.note || 'This is an AI suggestion. Check every field before saving.';
+    $('identify-message').textContent = data.note || 'This is an AI suggestion. Check every field before saving.';
+    renderModalMarket();
   } finally {
     $('identify-loading').hidden = true;
   }
-}));
+}, 'identify-message'));
+$('card-form').addEventListener('input', (event) => {
+  const name = event.target.name;
+  if (!name) return;
+  if (name === 'notes' && /rookie/i.test(event.target.value)) $('card-form').elements.rookie.checked = true;
+  renderModalMarket();
+});
+$('card-form').addEventListener('change', (event) => {
+  if (event.target.name) renderModalMarket();
+});
+$('modal-market').addEventListener('change', (event) => {
+  const action = event.target.dataset.action;
+  const result = action === 'exclude-psa' ? state.modalComps : action === 'exclude-psa-asks' ? state.modalAsks : null;
+  if (!result || state.busy) return;
+  result.excludePsa = event.target.checked;
+  renderModalMarket();
+  $('modal-market').querySelector(`input[data-action="${action}"]`)?.focus();
+});
+$('modal-market').addEventListener('click', (event) => {
+  const action = event.target.closest('button[data-action]')?.dataset.action;
+  if (!['comps', 'asks'].includes(action)) return;
+  perform(async () => {
+    const query = compsQuery(draftCard()).slice(0, action === 'asks' ? 180 : 200);
+    if (query.trim().length < 4) throw new Error('Add more card details before searching.');
+    const key = action === 'comps' ? 'modalComps' : 'modalAsks';
+    const excludePsa = state[key]?.excludePsa ?? true;
+    state[key] = null;
+    state.modalLoading = action;
+    $('modal-market-message').textContent = '';
+    renderModalMarket();
+    try {
+      const result = await request(action === 'comps' ? '/api/comps/search' : '/api/pricing/search', jsonOptions('POST', { query }));
+      if (action === 'comps' ? !validComps(result, query) : !validAsks(result)) {
+        throw new Error(action === 'comps' ? 'The online service returned invalid sold comparisons.' : 'The online service returned invalid eBay listings.');
+      }
+      state[key] = { ...result, query, excludePsa };
+    } finally {
+      state.modalLoading = '';
+      renderModalMarket();
+    }
+  }, 'modal-market-message');
+});
 $('card-form').addEventListener('submit', (event) => {
   event.preventDefault();
   perform(async () => {
@@ -602,6 +696,7 @@ $('card-form').addEventListener('submit', (event) => {
       throw new Error('Enter both numbered values as whole numbers, or leave both blank.');
     }
     card.autograph = $('card-form').elements.autograph.checked;
+    card.rookie = $('card-form').elements.rookie.checked;
     card.manualValueCents = parseManualValue($('card-form').elements.manualValue.value.trim());
     if (photos.front.blob) card.photo = await preparePhoto(photos.front.url);
     if (photos.back.blob) card.backPhoto = await preparePhoto(photos.back.url);
@@ -708,6 +803,7 @@ async function start() {
     $('comps-hint').hidden = !state.soldComps;
     if (!state.shared) throw new Error('Shared storage is not configured. Cards cannot be loaded or saved yet.');
     if (status.cardDetailsVersion !== 1) throw new Error('The online service needs an update before cards can be loaded or saved.');
+    if (status.rookieFieldVersion !== 1) throw new Error('The online service needs an update before cards can be loaded or saved.');
     await loadCards();
     state.ready = true;
     try {

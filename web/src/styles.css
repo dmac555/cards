@@ -142,6 +142,7 @@ dialog.modal::backdrop { background: #0a0b0d99; }
 .modal-body { min-width: 0; min-height: 0; padding: 0 5px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .modal-footer { flex-shrink: 0; }
 .modal-footer #dialog-message:empty { display: none; }
+#identify-message:empty { display: none; }
 .photo-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; }
 .photo-panel .button, .photo-panel select, .upload-area { min-height: 40px; padding: 10px 14px; font-size: 12px; font-weight: 600; }
 .photo-panel select { border: 1px solid #d5dce5; border-radius: 50px; background: #fff; color: #0a0b0d; }
@@ -161,6 +162,7 @@ dialog.modal::backdrop { background: #0a0b0d99; }
 .field-hint { margin: 10px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .card-form { display: grid; gap: 12px; margin-top: 16px; }
 .card-form label { display: grid; min-width: 0; gap: 6px; color: #333a45; font-size: 12px; font-weight: 600; }
+.card-form .comps-filter { display: flex; color: var(--muted); font-weight: 400; }
 .card-form input, .card-form select, .card-form textarea { min-width: 0; padding: 10px 12px; border: 1px solid #d5dce5; border-radius: 8px; background: #fff; color: #0a0b0d; font-size: 14px; }
 .form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .numbered-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; }

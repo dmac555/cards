@@ -95,6 +95,14 @@ test('validates and maps numbered, relic, and autograph details without erasing 
   assert.throws(() => validateCard({ ...base, autograph: 'yes' }), /Autograph/);
 });
 
+test('validates and preserves the Rookie checkbox without erasing it for older clients', () => {
+  const base = { owner: 'David', sport: 'Baseball', player: 'Player' };
+  assert.equal('rookie' in validateCard(base), false);
+  assert.equal(toCard(validateCard({ ...base, rookie: true })).rookie, true);
+  assert.equal(toCard(validateCard({ ...base, rookie: false })).rookie, false);
+  assert.throws(() => validateCard({ ...base, rookie: 'yes' }), /Rookie/);
+});
+
 test('averages valid listing asking prices and returns null for no usable prices', () => {
   assert.equal(averageAskingPrice([
     { price: 10 },

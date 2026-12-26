@@ -62,6 +62,9 @@ export function validateCard(body) {
   if (body.autograph !== undefined && typeof body.autograph !== 'boolean') {
     throw new InputError('Autograph must be checked or unchecked.');
   }
+  if (body.rookie !== undefined && typeof body.rookie !== 'boolean') {
+    throw new InputError('Rookie must be checked or unchecked.');
+  }
 
   return {
     owner: body.owner,
@@ -74,6 +77,7 @@ export function validateCard(body) {
     ...(hasSerial ? { serial_number: body.serialNumber, serial_total: body.serialTotal } : {}),
     ...(body.relic === undefined ? {} : { relic: clean(body.relic, 120) }),
     ...(body.autograph === undefined ? {} : { autograph: body.autograph }),
+    ...(body.rookie === undefined ? {} : { rookie: body.rookie }),
     grade: clean(body.grade, 40),
     notes: clean(body.notes, 500),
     pinned: body.pinned ?? false,
@@ -99,6 +103,7 @@ export function toCard(row) {
     serialTotal: row.serial_total,
     relic: row.relic,
     autograph: row.autograph,
+    rookie: row.rookie,
     grade: row.grade,
     notes: row.notes,
     pinned: row.pinned ?? false,

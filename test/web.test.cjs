@@ -101,6 +101,7 @@ function createPage(getUserMedia, options = {}) {
         setAttribute(name, value) { this[name] = value; },
         removeAttribute(name) { delete this[name]; },
         querySelector() { return null; },
+        focus() {},
         showModal() { this.open = true; },
         close() { this.open = false; handlers.close?.(); },
         play: async () => {},
@@ -594,10 +595,32 @@ test('front and back photos and values are shared, and transferring keeps the ca
   secondDevice.click('edit', card.id);
   assert.equal(secondDevice.element('photo-preview').src, `https://example.test/api/cards/${card.id}/photo/front?version=1`);
   assert.equal(secondDevice.element('back-photo-preview').src, `https://example.test/api/cards/${card.id}/photo/back?version=1`);
-  secondDevice.element('card-form').elements.collector.value = 'Elijah';
+  assert.equal(secondDevice.element('collector-field').hidden, true);
+  assert.equal(secondDevice.element('transfer-section').hidden, false);
+  secondDevice.element('start-transfer').handlers.click();
+  assert.equal(secondDevice.element('save-card').textContent, 'Transfer card');
+  assert.doesNotMatch(secondDevice.element('transfer-destination').innerHTML, /value="David"/);
+  assert.match(secondDevice.element('transfer-destination').innerHTML, /value="Elijah"/);
+  assert.match(secondDevice.element('transfer-destination').innerHTML, /value="Ezra"/);
+  secondDevice.element('card-form').elements.notes.value = 'Updated during transfer';
+  secondDevice.element('transfer-destination').value = 'Elijah';
   secondDevice.element('card-form').handlers.submit({ preventDefault() {} });
   await settle();
+  assert.equal(secondDevice.element('transfer-confirm').open, true);
+  assert.match(secondDevice.element('transfer-confirm-message').textContent, /Jalen Brunson to Elijah/);
+  assert.equal(backend.cards.get(card.id).owner, 'David');
+  secondDevice.element('transfer-confirm-cancel').handlers.click();
+  assert.equal(secondDevice.element('transfer-confirm').open, false);
+  assert.equal(secondDevice.element('card-dialog').open, true);
+  assert.equal(backend.cards.get(card.id).owner, 'David');
+  secondDevice.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  secondDevice.element('transfer-confirm-proceed').handlers.click();
+  await settle();
   assert.equal(secondDevice.element('cards').innerHTML, '');
+  assert.equal(backend.cards.get(card.id).photo, card.photo);
+  assert.equal(backend.cards.get(card.id).backPhoto, card.backPhoto);
+  assert.equal(backend.cards.get(card.id).notes, 'Updated during transfer');
   secondDevice.element('owner').value = 'Elijah';
   secondDevice.element('owner').handlers.change();
   await settle();
@@ -609,6 +632,48 @@ test('front and back photos and values are shared, and transferring keeps the ca
   await settle();
   assert.equal(reloaded.element('owner').value, 'Elijah');
   assert.match(reloaded.element('cards').innerHTML, /Jalen Brunson/);
+});
+
+test('ordinary editing cannot transfer a card through the collector field', async () => {
+  const backend = createBackend();
+  const id = '11111111-1111-4111-8111-111111111111';
+  backend.cards.set(id, { id, owner: 'David', sport: 'Baseball', player: 'Player', version: 1 });
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  page.click('edit', id);
+  page.element('card-form').elements.collector.value = 'Elijah';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(backend.cards.get(id).owner, 'David');
+  assert.equal(page.element('transfer-confirm').open, false);
+});
+
+test('transfer rejects the current collector and stale cards without moving them', async () => {
+  const backend = createBackend();
+  const id = '11111111-1111-4111-8111-111111111111';
+  backend.cards.set(id, { id, owner: 'David', sport: 'Baseball', player: 'Player', version: 1 });
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  page.click('edit', id);
+  page.element('start-transfer').handlers.click();
+  page.element('transfer-destination').value = 'David';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.match(page.element('dialog-message').textContent, /different collector/);
+  assert.equal(page.element('transfer-confirm').open, false);
+  assert.equal(backend.cards.get(id).owner, 'David');
+  page.element('cancel-transfer').handlers.click();
+  assert.equal(page.element('save-card').textContent, 'Save card');
+  page.element('start-transfer').handlers.click();
+  page.element('transfer-destination').value = 'Ezra';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  backend.cards.get(id).version = 2;
+  page.element('transfer-confirm-proceed').handlers.click();
+  await settle();
+  assert.match(page.element('dialog-message').textContent, /changed or was moved/);
+  assert.equal(page.element('card-dialog').open, true);
+  assert.equal(backend.cards.get(id).owner, 'David');
 });
 
 test('a back-only photo is visible beside a front placeholder', async () => {

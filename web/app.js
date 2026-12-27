@@ -25,6 +25,8 @@ const state = {
   modalComps: null,
   modalAsks: null,
   modalLoading: '',
+  transferring: false,
+  pendingTransfer: null,
 };
 const fields = ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic'];
 
@@ -54,6 +56,11 @@ function setBusy(value) {
   $('save-card').disabled = value;
   $('close-dialog').disabled = value;
   $('cancel-dialog').disabled = value;
+  $('start-transfer').disabled = value;
+  $('cancel-transfer').disabled = value;
+  $('transfer-destination').disabled = value;
+  $('transfer-confirm-cancel').disabled = value;
+  $('transfer-confirm-proceed').disabled = value;
   $('identify').disabled = value || !state.identify || !photos.front.blob;
   $('open-camera').disabled = value;
   $('capture-photo').disabled = value || !cameraStream;
@@ -65,6 +72,7 @@ function setBusy(value) {
   document.querySelectorAll('#modal-market button, #modal-market input').forEach((control) => {
     control.disabled = value;
   });
+  if (!value && $('transfer-confirm').open) $('transfer-confirm-cancel').focus();
 }
 
 async function request(path, options = {}) {
@@ -367,10 +375,28 @@ function renderModalMarket() {
     </div>`;
 }
 
+function setTransferMode(enabled) {
+  state.transferring = enabled;
+  $('start-transfer').hidden = enabled;
+  $('transfer-destination-field').hidden = !enabled;
+  $('transfer-destination').required = enabled;
+  $('cancel-transfer').hidden = !enabled;
+  $('save-card').textContent = enabled ? 'Transfer card' : 'Save card';
+  $('dialog-message').textContent = '';
+}
+
 function openCard(card) {
   clearPhoto();
   state.editing = card || null;
   $('card-form').reset();
+  state.pendingTransfer = null;
+  $('collector-field').hidden = Boolean(card);
+  $('transfer-section').hidden = !card;
+  $('transfer-destination').innerHTML = `<option value="">Choose a collector</option>${owners
+    .filter((owner) => owner !== card?.owner)
+    .map((owner) => `<option value="${escapeHtml(owner)}">${escapeHtml(owner)}</option>`).join('')}`;
+  $('transfer-destination').value = '';
+  setTransferMode(false);
   $('photo').value = '';
   $('photo-name').textContent = 'Add a card photo';
   $('dialog-message').textContent = '';
@@ -543,7 +569,27 @@ $('theme-toggle').addEventListener('click', () => {
 });
 $('close-dialog').addEventListener('click', () => $('card-dialog').close());
 $('cancel-dialog').addEventListener('click', () => $('card-dialog').close());
+$('start-transfer').addEventListener('click', () => {
+  if (!state.editing || state.busy) return;
+  setTransferMode(true);
+  $('transfer-destination').focus();
+});
+$('cancel-transfer').addEventListener('click', () => {
+  setTransferMode(false);
+  $('transfer-destination').value = '';
+  $('start-transfer').focus();
+});
+$('transfer-confirm-cancel').addEventListener('click', () => $('transfer-confirm').close());
+$('transfer-confirm').addEventListener('close', () => { state.pendingTransfer = null; });
+$('transfer-confirm-proceed').addEventListener('click', () => {
+  if (state.busy || !state.pendingTransfer) return;
+  const card = state.pendingTransfer;
+  $('transfer-confirm').close();
+  perform(() => saveCard(card));
+});
 $('card-dialog').addEventListener('close', () => {
+  if ($('transfer-confirm').open) $('transfer-confirm').close();
+  state.pendingTransfer = null;
   clearPhoto();
   document.documentElement.classList.remove('modal-open');
   document.body.style.top = previousBodyTop;
@@ -681,12 +727,27 @@ $('modal-market').addEventListener('click', (event) => {
     }
   }, 'modal-market-message');
 });
+async function saveCard(card) {
+  if (photos.front.blob) card.photo = await preparePhoto(photos.front.url);
+  if (photos.back.blob) card.backPhoto = await preparePhoto(photos.back.url);
+  card.priceHistory ||= [];
+  card.soldHistory ||= [];
+  await storeCard(card);
+  $('card-dialog').close();
+  await refreshAfterChange();
+}
+
 $('card-form').addEventListener('submit', (event) => {
   event.preventDefault();
   perform(async () => {
-    const card = { ...(state.editing || {}), owner: $('card-form').elements.collector.value };
+    const owner = state.transferring ? $('transfer-destination').value
+      : state.editing?.owner || $('card-form').elements.collector.value;
+    const card = { ...(state.editing || {}), owner };
     fields.forEach((field) => { card[field] = $('card-form').elements[field].value.trim(); });
     if (!owners.includes(card.owner)) throw new Error('Choose a collector.');
+    if (state.transferring && (!state.editing || card.owner === state.editing.owner)) {
+      throw new Error('Choose a different collector for the transfer.');
+    }
     if (!card.player) throw new Error('Enter a player name.');
     if (!['Baseball', 'Basketball'].includes(card.sport)) throw new Error('Choose Baseball or Basketball.');
     card.serialNumber = $('card-form').elements.serialNumber.value.trim();
@@ -698,13 +759,13 @@ $('card-form').addEventListener('submit', (event) => {
     card.autograph = $('card-form').elements.autograph.checked;
     card.rookie = $('card-form').elements.rookie.checked;
     card.manualValueCents = parseManualValue($('card-form').elements.manualValue.value.trim());
-    if (photos.front.blob) card.photo = await preparePhoto(photos.front.url);
-    if (photos.back.blob) card.backPhoto = await preparePhoto(photos.back.url);
-    card.priceHistory ||= [];
-    card.soldHistory ||= [];
-    await storeCard(card);
-    $('card-dialog').close();
-    await refreshAfterChange();
+    if (state.transferring) {
+      state.pendingTransfer = card;
+      $('transfer-confirm-message').textContent = `Transfer ${title(card)} to ${card.owner}?`;
+      $('transfer-confirm').showModal();
+      return;
+    }
+    await saveCard(card);
   });
 });
 document.addEventListener('change', (event) => {

@@ -101,9 +101,11 @@ begin
     raise exception 'A stale transfer was accepted';
   end if;
   if public.transfer_card('33333333-3333-4333-8333-333333333333', 'David', 'Elijah', 2, 1,
-                          '{"quantity":1}'::jsonb) <> 'transferred'
-     or not exists (select 1 from public.cards where id = '33333333-3333-4333-8333-333333333333'
-                    and owner = 'Elijah' and quantity = 1) then
+                          '{"quantity":1}'::jsonb) <> 'transferred' then
+    raise exception 'Full transfer failed';
+  end if;
+  if not exists (select 1 from public.cards where id = '33333333-3333-4333-8333-333333333333'
+                 and owner = 'Elijah' and quantity = 1) then
     raise exception 'Full transfer failed';
   end if;
 end;

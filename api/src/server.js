@@ -16,7 +16,7 @@ const providersAck = 'I_UNDERSTAND_PROVIDER_ENDPOINTS_ARE_PUBLIC';
 const salesStorageAck = 'I_HAVE_A_PLAN_THAT_ALLOWS_PERSISTENT_STORAGE';
 const origins = (process.env.WEB_ORIGINS || 'http://localhost:5173')
   .split(',').map((origin) => origin.trim()).filter(Boolean);
-const cardFields = 'id,owner,sport,player,year,set_name,card_number,parallel,serial_number,serial_total,relic,autograph,rookie,grade,notes,pinned,has_photo,has_back_photo,manual_value_cents,version,price_history,sold_history,created_at';
+const cardFields = 'id,owner,sport,player,year,set_name,card_number,parallel,serial_number,serial_total,relic,autograph,rookie,grade,notes,quantity,pinned,has_photo,has_back_photo,manual_value_cents,version,price_history,sold_history,created_at';
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
@@ -67,6 +67,7 @@ app.get('/api/status', (_request, response) => {
     sharedCollectionsEnabled: sharedEnabled,
     cardDetailsVersion: 1,
     rookieFieldVersion: 1,
+    quantityFieldVersion: 1,
     identificationAvailable: publicProviderApisEnabled && Boolean(process.env.CARDSIGHT_API_KEY || process.env.GEMINI_API_KEY),
     soldCompsAvailable: publicProviderApisEnabled && Boolean(process.env.COMPSNIPER_API_KEY),
     pricingAvailable: publicProviderApisEnabled && Boolean(process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET),
@@ -164,6 +165,43 @@ app.put('/api/cards/:id', async (request, response, next) => {
     if (error) throw error;
     if (!data) return response.status(409).json({ error: 'This card changed or was moved. Reload the page before editing it again.' });
     response.json({ card: toCard(data) });
+  } catch (error) {
+    if (error instanceof InputError) return response.status(400).json({ error: error.message });
+    next(error);
+  }
+});
+
+app.post('/api/cards/:id/transfer', async (request, response, next) => {
+  if (!requireShared(response)) return;
+  try {
+    const sourceOwner = request.body.sourceOwner;
+    const destinationOwner = request.body.destinationOwner;
+    const transferQuantity = request.body.transferQuantity;
+    const version = request.body.version;
+    if (!OWNERS.includes(sourceOwner) || !OWNERS.includes(destinationOwner)) {
+      return response.status(400).json({ error: 'Choose valid collectors.' });
+    }
+    if (destinationOwner === sourceOwner) return response.status(400).json({ error: 'Choose a different collector for the transfer.' });
+    if (!Number.isSafeInteger(transferQuantity) || transferQuantity < 1 || transferQuantity > 100000) {
+      return response.status(400).json({ error: 'Transfer quantity must be at least 1.' });
+    }
+    if (!Number.isSafeInteger(version) || version < 1) {
+      return response.status(400).json({ error: 'A valid card version is required.' });
+    }
+
+    const edited = validateCard({ ...request.body.card, owner: destinationOwner });
+    if (edited.quantity === undefined) {
+      return response.status(400).json({ error: 'Quantity is required for a transfer.' });
+    }
+    if (transferQuantity > edited.quantity) return response.status(400).json({ error: 'Transfer quantity cannot exceed the available quantity.' });
+    const { data, error } = await supabase.rpc('transfer_card', {
+      p_id: request.params.id, p_source_owner: sourceOwner, p_destination_owner: destinationOwner,
+      p_version: version, p_quantity: transferQuantity, p_changes: edited,
+    });
+    if (error) throw error;
+    if (data === 'conflict') return response.status(409).json({ error: 'This card changed or was moved. Reload the page before transferring it again.' });
+    if (data !== 'transferred') throw new Error('The transfer returned an unexpected result.');
+    response.json({ transferred: true });
   } catch (error) {
     if (error instanceof InputError) return response.status(400).json({ error: error.message });
     next(error);

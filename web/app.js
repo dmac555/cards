@@ -59,6 +59,7 @@ function setBusy(value) {
   $('start-transfer').disabled = value;
   $('cancel-transfer').disabled = value;
   $('transfer-destination').disabled = value;
+  $('transfer-quantity').disabled = value;
   $('transfer-confirm-cancel').disabled = value;
   $('transfer-confirm-proceed').disabled = value;
   $('identify').disabled = value || !state.identify || !photos.front.blob;
@@ -140,7 +141,7 @@ function formatValue(cents) {
 }
 
 function totalValue(cards) {
-  const total = cards.reduce((sum, card) => sum + (card.manualValueCents ?? 0), 0);
+  const total = cards.reduce((sum, card) => sum + (card.manualValueCents ?? 0) * (card.quantity ?? 1), 0);
   if (!Number.isSafeInteger(total)) throw new Error('The portfolio total is too large to save.');
   return total;
 }
@@ -157,7 +158,7 @@ function parseManualValue(value) {
 function renderValue() {
   const history = state.valueHistory;
   $('value-total').textContent = formatValue(totalValue(state.cards));
-  $('value-note').textContent = 'Your estimates in USD, not live market prices. Cards without a value are excluded.';
+  $('value-note').textContent = 'Your per-card estimates in USD multiplied by quantity, not live market prices. Cards without a value are excluded.';
   $('value-history-details').hidden = history.length === 0;
   $('value-chart').innerHTML = '';
   $('value-history-list').innerHTML = '';
@@ -244,7 +245,7 @@ function renderCards() {
     [card.player, card.sport, card.year, card.setName, card.cardNumber, card.parallel]
       .some((value) => String(value || '').toLowerCase().includes(query))));
   $('collection-title').textContent = `${state.owner}'s collection`;
-  $('count').textContent = state.cards.length;
+  $('count').textContent = state.cards.reduce((count, card) => count + (card.quantity ?? 1), 0);
   $('empty').hidden = cards.length > 0;
   $('empty-title').textContent = query ? 'No cards match that search.' : 'A little room for a first.';
   $('empty-description').textContent = query ? 'Try another player, set, or card number.' : 'Use Add a card to get started.';
@@ -277,7 +278,8 @@ function renderCards() {
           <button type="button" class="card-info" data-action="edit" data-id="${id}" aria-label="View details for ${escapeHtml(title(card))}">
             <span class="card-title" role="heading" aria-level="3">${escapeHtml(title(card))}</span>
             ${card.grade ? `<span class="card-meta">${escapeHtml(card.grade)}</span>` : ''}
-            ${card.manualValueCents == null ? '' : `<span class="card-meta">Your value: ${escapeHtml(formatValue(card.manualValueCents))}</span>`}
+            ${card.quantity && card.quantity > 1 ? `<span class="card-meta">Quantity: ${card.quantity}</span>` : ''}
+            ${card.manualValueCents == null ? '' : `<span class="card-meta">Your value: ${escapeHtml(formatValue(card.manualValueCents))}${card.quantity > 1 ? ' each' : ''}</span>`}
           </button>
           <div class="title-actions"><button class="pin-button" data-action="pin" data-id="${id}" aria-pressed="${Boolean(card.pinned)}" aria-label="${card.pinned ? 'Unpin' : 'Pin'} ${escapeHtml(title(card))}">${card.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="more-button" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(title(card))}">•••</button></div>
         </div>
@@ -379,7 +381,9 @@ function setTransferMode(enabled) {
   state.transferring = enabled;
   $('start-transfer').hidden = enabled;
   $('transfer-destination-field').hidden = !enabled;
+  $('transfer-quantity-field').hidden = !enabled;
   $('transfer-destination').required = enabled;
+  $('transfer-quantity').required = enabled;
   $('cancel-transfer').hidden = !enabled;
   $('save-card').textContent = enabled ? 'Transfer card' : 'Save card';
   $('dialog-message').textContent = '';
@@ -389,6 +393,8 @@ function openCard(card) {
   clearPhoto();
   state.editing = card || null;
   $('card-form').reset();
+  $('card-form').elements.quantity.value = String(card?.quantity ?? 1);
+  $('transfer-quantity').value = '1';
   state.pendingTransfer = null;
   $('collector-field').hidden = Boolean(card);
   $('transfer-section').hidden = !card;
@@ -732,7 +738,17 @@ async function saveCard(card) {
   if (photos.back.blob) card.backPhoto = await preparePhoto(photos.back.url);
   card.priceHistory ||= [];
   card.soldHistory ||= [];
-  await storeCard(card);
+  if (state.transferring && state.editing) {
+    await request(`/api/cards/${encodeURIComponent(card.id)}/transfer`, jsonOptions('POST', {
+      sourceOwner: state.owner,
+      destinationOwner: card.owner,
+      transferQuantity: Number($('transfer-quantity').value),
+      version: state.editing.version,
+      card,
+    }));
+  } else {
+    await storeCard(card);
+  }
   $('card-dialog').close();
   await refreshAfterChange();
 }
@@ -759,9 +775,21 @@ $('card-form').addEventListener('submit', (event) => {
     card.autograph = $('card-form').elements.autograph.checked;
     card.rookie = $('card-form').elements.rookie.checked;
     card.manualValueCents = parseManualValue($('card-form').elements.manualValue.value.trim());
+    card.quantity = Number($('card-form').elements.quantity.value);
+    if (!Number.isSafeInteger(card.quantity) || card.quantity < 1 || card.quantity > 100000) {
+      throw new Error('Quantity must be a whole number from 1 to 100000.');
+    }
+    if (!Number.isSafeInteger((card.manualValueCents ?? 0) * card.quantity)) {
+      throw new Error('The total value for this quantity is too large.');
+    }
     if (state.transferring) {
+      const transferQuantity = Number($('transfer-quantity').value);
+      if (!Number.isSafeInteger(transferQuantity) || transferQuantity < 1
+        || transferQuantity > card.quantity) {
+        throw new Error(`Enter a transfer quantity from 1 to ${card.quantity}.`);
+      }
       state.pendingTransfer = card;
-      $('transfer-confirm-message').textContent = `Transfer ${title(card)} to ${card.owner}?`;
+      $('transfer-confirm-message').textContent = `Transfer ${transferQuantity} ${transferQuantity === 1 ? 'copy' : 'copies'} of ${title(card)} to ${card.owner}?`;
       $('transfer-confirm').showModal();
       return;
     }
@@ -865,6 +893,7 @@ async function start() {
     if (!state.shared) throw new Error('Shared storage is not configured. Cards cannot be loaded or saved yet.');
     if (status.cardDetailsVersion !== 1) throw new Error('The online service needs an update before cards can be loaded or saved.');
     if (status.rookieFieldVersion !== 1) throw new Error('The online service needs an update before cards can be loaded or saved.');
+    if (status.quantityFieldVersion !== 1) throw new Error('The online service needs an update before cards can be loaded or saved.');
     await loadCards();
     state.ready = true;
     try {

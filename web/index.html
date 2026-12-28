@@ -108,13 +108,15 @@
         <label class="checkbox-label"><input name="rookie" type="checkbox"> Rookie</label>
         <div id="modal-market"></div>
         <p class="field-hint" id="modal-market-message" role="status"></p>
-        <label>Manual value (USD)<input name="manualValue" type="number" min="0" max="1000000000" step="0.01" placeholder="Optional"></label>
-        <p class="field-hint" id="value-field-hint">Enter your own estimate; this is not a live market price.</p>
+        <label>Manual value per card (USD)<input name="manualValue" type="number" min="0" max="1000000000" step="0.01" placeholder="Optional"></label>
+        <p class="field-hint" id="value-field-hint">Enter your own estimate per card; this is not a live market price.</p>
         <label id="collector-field">Collector<select name="collector"><option>David</option><option>Elijah</option><option>Ezra</option></select></label>
         <label>Notes<textarea name="notes" maxlength="500" rows="2" placeholder="Anything special about this card?"></textarea></label>
+        <label>Quantity<input name="quantity" type="number" min="1" max="100000" step="1" value="1" required></label>
         <div id="transfer-section" hidden>
           <button type="button" class="button button-outline" id="start-transfer">Transfer</button>
           <label id="transfer-destination-field" hidden>Transfer to<select id="transfer-destination"></select></label>
+          <label id="transfer-quantity-field" hidden>Quantity to transfer<input id="transfer-quantity" type="number" min="1" max="100000" step="1" value="1"></label>
           <button type="button" class="button button-outline" id="cancel-transfer" hidden>Back to editing</button>
         </div>
       </form>

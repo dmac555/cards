@@ -53,6 +53,13 @@ export function validateCard(body) {
     || body.manualValueCents < 0 || body.manualValueCents > 100000000000)) {
     throw new InputError('Manual value must be a non-negative amount in cents.');
   }
+  if (body.quantity !== undefined && (!Number.isSafeInteger(body.quantity) || body.quantity < 1 || body.quantity > 100000)) {
+    throw new InputError('Quantity must be a whole number from 1 to 100000.');
+  }
+  if (body.quantity !== undefined && body.manualValueCents != null
+    && !Number.isSafeInteger(body.quantity * body.manualValueCents)) {
+    throw new InputError('The total value for this quantity is too large.');
+  }
   const hasSerial = body.serialNumber !== undefined || body.serialTotal !== undefined;
   if (hasSerial && (typeof body.serialNumber !== 'string' || typeof body.serialTotal !== 'string'
     || !((body.serialNumber === '' && body.serialTotal === '')
@@ -84,6 +91,7 @@ export function validateCard(body) {
     ...(body.photo === undefined ? {} : { photo: validatePhoto(body.photo) }),
     ...(body.backPhoto === undefined ? {} : { back_photo: validatePhoto(body.backPhoto) }),
     manual_value_cents: body.manualValueCents ?? null,
+    ...(body.quantity === undefined ? {} : { quantity: body.quantity }),
     price_history: validateHistory(body.priceHistory, 'averageAsk', 'listingCount'),
     sold_history: validateHistory(body.soldHistory, 'averageSold', 'saleCount'),
   };
@@ -110,6 +118,7 @@ export function toCard(row) {
     hasPhoto: row.has_photo ?? Boolean(row.photo),
     hasBackPhoto: row.has_back_photo ?? Boolean(row.back_photo),
     manualValueCents: row.manual_value_cents ?? null,
+    quantity: row.quantity ?? 1,
     version: row.version,
     priceHistory: row.price_history || [],
     soldHistory: row.sold_history || [],

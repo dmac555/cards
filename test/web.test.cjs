@@ -9,7 +9,7 @@ function createBackend(enabled = true) {
   const cards = new Map();
   const histories = { David: [], Ezra: [], Elijah: [] };
   const total = (owner) => [...cards.values()].filter((card) => card.owner === owner)
-    .reduce((sum, card) => sum + (card.manualValueCents ?? 0), 0);
+    .reduce((sum, card) => sum + (card.manualValueCents ?? 0) * (card.quantity ?? 1), 0);
   function record(owners) {
     for (const owner of new Set(owners)) {
       const cents = total(owner);
@@ -31,7 +31,7 @@ function createBackend(enabled = true) {
     const address = new URL(url);
     const method = options.method || 'GET';
     const body = options.body && typeof options.body === 'string' ? JSON.parse(options.body) : {};
-    if (address.pathname === '/api/status') return response({ sharedCollectionsEnabled: enabled, identificationAvailable: true, cardDetailsVersion: 1, rookieFieldVersion: 1 });
+    if (address.pathname === '/api/status') return response({ sharedCollectionsEnabled: enabled, identificationAvailable: true, cardDetailsVersion: 1, rookieFieldVersion: 1, quantityFieldVersion: 1 });
     if (address.pathname === '/api/cards' && method === 'GET') {
       const owner = address.searchParams.get('owner');
       return response({ cards: [...cards.values()].filter((card) => card.owner === owner).map(external), valueHistory: histories[owner] });
@@ -42,6 +42,27 @@ function createBackend(enabled = true) {
         record([body.owner]);
       }
       return response({ importedOrAlreadyPresent: true });
+    }
+    if (address.pathname.startsWith('/api/cards/') && address.pathname.endsWith('/transfer') && method === 'POST') {
+      const id = address.pathname.split('/')[3];
+      const old = cards.get(id);
+      if (!old || old.owner !== body.sourceOwner || old.version !== body.version
+        || body.transferQuantity < 1 || body.transferQuantity > body.card.quantity) {
+        return response({ error: 'This card changed or was moved. Reload the page.' }, 409);
+      }
+      const remaining = body.card.quantity - body.transferQuantity;
+      if (remaining === 0) {
+        const card = { ...old, ...body.card, owner: body.destinationOwner, quantity: body.transferQuantity, id, version: old.version + 1 };
+        cards.set(id, card);
+        record([old.owner, card.owner]);
+      } else {
+        const source = { ...old, ...body.card, owner: body.sourceOwner, quantity: remaining, id, version: old.version + 1 };
+        cards.set(id, source);
+        const destination = { ...old, ...body.card, id: webcrypto.randomUUID(), owner: body.destinationOwner, quantity: body.transferQuantity, version: 1 };
+        cards.set(destination.id, destination);
+        record([old.owner, destination.owner]);
+      }
+      return response({ cards: [...cards.values()].filter((card) => card.owner === body.sourceOwner || card.owner === body.destinationOwner) });
     }
     if (address.pathname === '/api/cards' && method === 'POST') {
       const card = { ...body, id: webcrypto.randomUUID(), version: 1 };
@@ -111,7 +132,7 @@ function createPage(getUserMedia, options = {}) {
   }
   const form = element('card-form');
   form.elements = Object.fromEntries(
-    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic', 'serialNumber', 'serialTotal', 'autograph', 'rookie', 'manualValue', 'collector']
+    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic', 'quantity', 'serialNumber', 'serialTotal', 'autograph', 'rookie', 'manualValue', 'collector']
       .map((name) => [name, { value: '', checked: false }]),
   );
   form.reset = () => { for (const field of Object.values(form.elements)) { field.value = ''; field.checked = false; } };
@@ -222,7 +243,7 @@ test('modal searches use unsaved details without changing the saved card', async
   const queries = [];
   backend.fetch = async (url, options = {}) => {
     if (url.endsWith('/api/status')) return { ok: true, json: async () => ({
-      sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, soldCompsAvailable: true, pricingAvailable: true,
+      sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, quantityFieldVersion: 1, soldCompsAvailable: true, pricingAvailable: true,
     }) };
     if (url.endsWith('/api/comps/search') || url.endsWith('/api/pricing/search')) {
       const { query } = JSON.parse(options.body);
@@ -357,7 +378,7 @@ test('sold comps are searched only on demand and never change saved values', asy
   backend.fetch = async (url, options = {}) => {
     if (url.endsWith('/api/status')) {
       return { ok: true, json: async () => ({
-        sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, soldCompsAvailable: true,
+        sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, quantityFieldVersion: 1, soldCompsAvailable: true,
       }) };
     }
     if (url.endsWith('/api/comps/search')) {
@@ -452,7 +473,7 @@ test('asking prices are requested on demand, filtered locally, and never saved a
   backend.fetch = async (url, options = {}) => {
     if (url.endsWith('/api/status')) {
       return { ok: true, json: async () => ({
-        sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, pricingAvailable: true,
+        sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, quantityFieldVersion: 1, pricingAvailable: true,
       }) };
     }
     if (url.endsWith('/api/pricing/search')) {
@@ -510,7 +531,7 @@ test('provider loading indicators appear while requests run and clear on success
   backend.fetch = async (url, options = {}) => {
     if (url.endsWith('/api/status')) {
       return { ok: true, json: async () => ({
-        sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1,
+        sharedCollectionsEnabled: true, cardDetailsVersion: 1, rookieFieldVersion: 1, quantityFieldVersion: 1,
         identificationAvailable: true, soldCompsAvailable: true, pricingAvailable: true,
       }) };
     }
@@ -632,6 +653,56 @@ test('front and back photos and values are shared, and transferring keeps the ca
   await settle();
   assert.equal(reloaded.element('owner').value, 'Elijah');
   assert.match(reloaded.element('cards').innerHTML, /Jalen Brunson/);
+});
+
+test('quantity persists and a partial transfer preserves both copies and their details', async () => {
+  const backend = createBackend();
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  page.element('add-card').handlers.click();
+  const fields = page.element('card-form').elements;
+  assert.equal(fields.quantity.value, '1');
+  fields.player.value = 'Player';
+  fields.sport.value = 'Baseball';
+  fields.manualValue.value = '10.00';
+  fields.quantity.value = '2';
+  page.element('photo').files = [new Blob(['front'], { type: 'image/jpeg' })];
+  page.element('photo').handlers.change();
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  const original = [...backend.cards.values()][0];
+  assert.equal(original.quantity, 2);
+  assert.equal(page.element('count').textContent, 2);
+  assert.equal(page.element('value-total').textContent, '$20.00');
+  assert.match(page.element('cards').innerHTML, /Quantity: 2/);
+
+  page.click('edit', original.id);
+  assert.equal(fields.quantity.value, '2');
+  fields.notes.value = 'Edited';
+  page.element('start-transfer').handlers.click();
+  page.element('transfer-destination').value = 'Ezra';
+  page.element('transfer-quantity').value = '3';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.match(page.element('dialog-message').textContent, /quantity from 1 to 2/);
+  assert.equal(backend.cards.size, 1);
+  page.element('transfer-quantity').value = '1';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  page.element('transfer-confirm-proceed').handlers.click();
+  await settle();
+  const source = backend.cards.get(original.id);
+  const destination = [...backend.cards.values()].find((card) => card.owner === 'Ezra');
+  assert.equal(source.quantity, 1);
+  assert.equal(destination.quantity, 1);
+  assert.equal(destination.photo, source.photo);
+  assert.equal(source.notes, 'Edited');
+  assert.equal(destination.notes, 'Edited');
+  assert.equal(page.element('value-total').textContent, '$10.00');
+  page.element('owner').value = 'Ezra';
+  page.element('owner').handlers.change();
+  await settle();
+  assert.equal(page.element('value-total').textContent, '$10.00');
 });
 
 test('ordinary editing cannot transfer a card through the collector field', async () => {

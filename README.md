@@ -8,6 +8,8 @@ Cards, front and back photos, manual values, value history, and favorites requir
 
 Select a card's picture or information to view or edit details or add front and back photos. To transfer an existing card, choose **Transfer** below Notes, select a different collector, and confirm **Transfer card**. Confirming also saves any edits in the form. Both photos appear side by side when available. Sort the collection and pinned cards by newest, manually entered value, or player name; cards without values appear last in either value order. Cards can include a parallel/refractor, numbered pair (both numbers), relic description, and autograph and Rookie checkboxes; entered details appear in the card title. Entering "rookie" in notes checks Rookie automatically; you can also change the checkbox yourself. The Value section totals the selected person's manually entered USD estimates. Its history records changes to the total, including cards added, removed, or transferred. Cards without a value are excluded. This is not live market data or a measure of investment performance. Photos are reduced in size before upload. The app refreshes the collection periodically; if a card has changed elsewhere, an edit or deletion is rejected instead of overwriting it.
 
+Set **Quantity** below Notes to the number of copies represented by that entry. A transfer can move some or all copies; the original collector retains the remainder. Edits and photos apply to both entries after a partial transfer. Manual value is per copy, and portfolio totals multiply it by quantity. Removing an entry removes all its copies.
+
 Earlier versions saved cards in the browser. After shared storage is connected, **Import previously saved cards** uploads those cards from the current browser without overwriting existing shared IDs. Repeat on each device that has old cards. Import preserves current card details, values, and any saved photos, but not old portfolio history. It keeps the old browser data as a backup; importing again after deleting a shared card may restore it. Review before clearing browser data.
 
 Shared storage is **disabled by default**. With no login, selecting a name does not prove identity: anyone who can reach the API can read, add, change, transfer, or delete all three collections. An unlisted URL and CORS do not make it private. Supabase and API hosting have usage limits and may incur costs.
@@ -17,6 +19,8 @@ Shared storage is **disabled by default**. With no login, selecting a name does 
 For an existing installation, `api/supabase/add-card-details.sql` is a one-time additive migration: it adds numbered, relic, and autograph columns with empty defaults, preserving existing cards. It does not change access policies. Back up the database, review and approve the migration before running it, then deploy the updated API before the frontend. The frontend refuses to load or save cards until the updated API is available. If frontend deployment happens first, wait for the API deployment and reload.
 
 `api/supabase/add-rookie.sql` is a one-time migration that adds a Rookie checkbox and checks it on existing cards with "rookie" in their notes, ignoring capitalization. Notes, values, and access policies are unchanged; matching cards' versions increase, so reopen any edits in progress. Back up and approve the migration before applying it, then deploy the updated API before the frontend. The new frontend requires the updated API to avoid silently losing Rookie data.
+
+`api/supabase/add-card-quantity.sql` is a one-time migration to run after the card-details and Rookie migrations. Existing entries start with quantity 1; it updates value-history accounting and adds an atomic transfer function restricted to the service role. Back up and review the migration first, then deploy the updated API and frontend. Both require the migration.
 
 ## Publishing the frontend
 
@@ -49,7 +53,7 @@ Sold-comparison searches, asking-price searches, and photo suggestions show a lo
 
 Only after public read/write access and the database change have been approved:
 
-1. Create a new dedicated Supabase project. Review `api/supabase/schema.sql`, `api/supabase/add-card-details.sql`, and `api/supabase/add-rookie.sql` and run them in that order yourself in that new project.
+1. Create a new dedicated Supabase project. Review `api/supabase/schema.sql`, `api/supabase/add-card-details.sql`, `api/supabase/add-rookie.sql`, and `api/supabase/add-card-quantity.sql` and run them in that order yourself in that new project.
 2. On the separate API host, configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as secrets.
 3. Set `ENABLE_SHARED_COLLECTIONS=true` and `PUBLIC_COLLECTIONS_ACK=I_UNDERSTAND_ANYONE_CAN_READ_AND_EDIT` on the API host.
 4. Configure the API's HTTPS URL in `web/config.js` and republish the frontend.

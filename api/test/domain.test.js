@@ -103,6 +103,16 @@ test('validates and preserves the Rookie checkbox without erasing it for older c
   assert.throws(() => validateCard({ ...base, rookie: 'yes' }), /Rookie/);
 });
 
+test('validates and maps card quantity', () => {
+  const base = { owner: 'David', sport: 'Baseball', player: 'Player' };
+  assert.equal(toCard(validateCard({ ...base, quantity: 2 })).quantity, 2);
+  assert.equal('quantity' in validateCard(base), false);
+  assert.throws(() => validateCard({ ...base, quantity: 0 }), /Quantity/);
+  assert.throws(() => validateCard({ ...base, quantity: 1.5 }), /Quantity/);
+  assert.throws(() => validateCard({ ...base, quantity: null }), /Quantity/);
+  assert.throws(() => validateCard({ ...base, quantity: 100000, manualValueCents: 100000000000 }), /too large/);
+});
+
 test('averages valid listing asking prices and returns null for no usable prices', () => {
   assert.equal(averageAskingPrice([
     { price: 10 },

@@ -56,22 +56,22 @@ as $$
 begin
   if tg_op = 'INSERT' then
     if new.manual_value_cents is not null then
-      insert into public.portfolio_events(owner, delta_cents) values (new.owner, new.manual_value_cents);
+        insert into public.portfolio_events(owner, delta_cents) values (new.owner, new.manual_value_cents);
     end if;
   elsif tg_op = 'DELETE' then
     if old.manual_value_cents is not null then
-      insert into public.portfolio_events(owner, delta_cents) values (old.owner, -old.manual_value_cents);
+        insert into public.portfolio_events(owner, delta_cents) values (old.owner, -old.manual_value_cents);
     end if;
   elsif old.owner <> new.owner then
     if old.manual_value_cents is not null then
-      insert into public.portfolio_events(owner, delta_cents) values (old.owner, -old.manual_value_cents);
+        insert into public.portfolio_events(owner, delta_cents) values (old.owner, -old.manual_value_cents);
     end if;
     if new.manual_value_cents is not null then
-      insert into public.portfolio_events(owner, delta_cents) values (new.owner, new.manual_value_cents);
+        insert into public.portfolio_events(owner, delta_cents) values (new.owner, new.manual_value_cents);
     end if;
   elsif old.manual_value_cents is distinct from new.manual_value_cents then
     insert into public.portfolio_events(owner, delta_cents)
-      values (new.owner, coalesce(new.manual_value_cents, 0) - coalesce(old.manual_value_cents, 0));
+        values (new.owner, coalesce(new.manual_value_cents, 0) - coalesce(old.manual_value_cents, 0));
   end if;
   return null;
 end;

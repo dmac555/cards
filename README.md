@@ -1,14 +1,18 @@
 # Card Cabinet
 
-A plain HTML, CSS, and JavaScript site for David, Ezra, and Elijah's baseball and basketball cards. The frontend needs no React, build step, or software installed on your computer. GitHub Pages serves it directly from `web/`.
+A plain HTML, CSS, and JavaScript site for David, Ezra, and Elijah's baseball and basketball cards. GitHub Pages serves it from `web/`; its publishing workflow generates PNG icons from the SVG artwork.
 
 ## Important: storage and privacy
 
 Cards, front and back photos, manual values, value history, and favorites require a separately hosted API connected to Supabase. Until shared storage is configured and reachable, the app cannot load or save cards; it does not silently save new cards on the device. Only the last selected collector is remembered in browser storage. Dark mode is the default; changing it lasts for the current page session.
 
+The logo and SVG browser-tab icon follow the site's light/dark toggle. Installed and home-screen icons, and the fallback PNG favicon, use the default dark design; operating systems do not update them with the site's theme. When hosting outside the GitHub Pages workflow, generate the 32, 180, 192, and 512 pixel PNGs from `web/src/icon-dark.svg` as shown in `.github/workflows/pages.yml`.
+
 Select a card's picture or information to view or edit details or add front and back photos. To transfer an existing card, choose **Transfer** below Notes, select a different collector, and confirm **Transfer card**. Confirming also saves any edits in the form. Both photos appear side by side when available. Sort the collection and pinned cards by newest, manually entered value, or player name; cards without values appear last in either value order. Cards can include a parallel/refractor, numbered pair (both numbers), relic description, and autograph and Rookie checkboxes; entered details appear in the card title. Entering "rookie" in notes checks Rookie automatically; you can also change the checkbox yourself. The Value section totals the selected person's manually entered USD estimates. Its history records changes to the total, including cards added, removed, or transferred. Cards without a value are excluded. This is not live market data or a measure of investment performance. Photos are reduced in size before upload. The app refreshes the collection periodically; if a card has changed elsewhere, an edit or deletion is rejected instead of overwriting it.
 
 Set **Quantity** below Notes to the number of copies represented by that entry. A transfer can move some or all copies; the original collector retains the remainder. Edits and photos apply to both entries after a partial transfer. Manual value is per copy, and portfolio totals multiply it by quantity. Removing an entry removes all its copies.
+
+Choose a relic type or select Other to enter a description. None is the default, and existing custom relic descriptions remain editable.
 
 Earlier versions saved cards in the browser. After shared storage is connected, **Import previously saved cards** uploads those cards from the current browser without overwriting existing shared IDs. Repeat on each device that has old cards. Import preserves current card details, values, and any saved photos, but not old portfolio history. It keeps the old browser data as a backup; importing again after deleting a shared card may restore it. Review before clearing browser data.
 

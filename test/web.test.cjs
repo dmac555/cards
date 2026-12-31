@@ -132,7 +132,7 @@ function createPage(getUserMedia, options = {}) {
   }
   const form = element('card-form');
   form.elements = Object.fromEntries(
-    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic', 'quantity', 'serialNumber', 'serialTotal', 'autograph', 'rookie', 'manualValue', 'collector']
+    ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic', 'relicOther', 'quantity', 'serialNumber', 'serialTotal', 'autograph', 'rookie', 'manualValue', 'collector']
       .map((name) => [name, { value: '', checked: false }]),
   );
   form.reset = () => { for (const field of Object.values(form.elements)) { field.value = ''; field.checked = false; } };
@@ -185,6 +185,17 @@ function createPage(getUserMedia, options = {}) {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const unusedCamera = async () => { throw new Error('not used'); };
+
+test('theme changes update the logo and favicon together', async () => {
+  const page = createPage(unusedCamera);
+  await settle();
+  page.element('theme-toggle').handlers.click();
+  assert.equal(page.element('brand-mark').src, 'src/icon-light.svg');
+  assert.equal(page.element('favicon').href, 'src/icon-light.svg');
+  page.element('theme-toggle').handlers.click();
+  assert.equal(page.element('brand-mark').src, 'src/icon-dark.svg');
+  assert.equal(page.element('favicon').href, 'src/icon-dark.svg');
+});
 
 test('opening and closing either card dialog preserves the page scroll position', async () => {
   const backend = createBackend();
@@ -316,6 +327,63 @@ test('card details appear in titles and survive editing on another device', asyn
   other.element('card-form').handlers.submit({ preventDefault() {} });
   await settle();
   assert.doesNotMatch(other.element('cards').innerHTML, /04\/25|Relic: Jersey|Autograph/);
+});
+
+test('relic defaults to none and Other requires and saves a description', async () => {
+  const backend = createBackend();
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  page.element('add-card').handlers.click();
+  const fields = page.element('card-form').elements;
+  assert.equal(fields.relic.value, '');
+  assert.equal(page.element('relic-other-field').hidden, true);
+  fields.player.value = 'Player';
+  fields.sport.value = 'Baseball';
+  fields.relic.value = 'Other';
+  page.element('card-form').handlers.change({ target: { name: 'relic' } });
+  assert.equal(page.element('relic-other-field').hidden, false);
+  assert.equal(fields.relicOther.required, true);
+  fields.relicOther.value = '   ';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.match(page.element('dialog-message').textContent, /Specify the relic/);
+  assert.equal(backend.cards.size, 0);
+  fields.relicOther.value = '  Glove patch  ';
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  const card = [...backend.cards.values()][0];
+  assert.equal(card.relic, 'Glove patch');
+  assert.match(page.element('cards').innerHTML, /Relic: Glove patch/);
+  page.click('edit', card.id);
+  assert.equal(fields.relic.value, 'Other');
+  assert.equal(fields.relicOther.value, 'Glove patch');
+  fields.relic.value = '';
+  page.element('card-form').handlers.change({ target: { name: 'relic' } });
+  assert.equal(page.element('relic-other-field').hidden, true);
+  assert.equal(fields.relicOther.required, false);
+  page.element('card-form').handlers.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(backend.cards.get(card.id).relic, '');
+});
+
+test('editing existing relic types and custom descriptions preserves their values', async () => {
+  const backend = createBackend();
+  for (const relic of ['Jersey', 'Bat', 'Sweater', 'jersey patch', 'Other']) {
+    backend.cards.set(relic, { id: relic, owner: 'David', sport: 'Baseball', player: 'Player', relic, version: 1 });
+  }
+  const page = createPage(unusedCamera, { backend });
+  await settle();
+  const fields = page.element('card-form').elements;
+  for (const relic of ['Jersey', 'Bat', 'Sweater', 'jersey patch', 'Other']) {
+    page.click('edit', relic);
+    const custom = !['Jersey', 'Bat', 'Sweater'].includes(relic);
+    assert.equal(fields.relic.value, custom ? 'Other' : relic);
+    assert.equal(page.element('relic-other-field').hidden, !custom);
+    if (custom) assert.equal(fields.relicOther.value, relic);
+    page.element('card-form').handlers.submit({ preventDefault() {} });
+    await settle();
+    assert.equal(backend.cards.get(relic).relic, relic);
+  }
 });
 
 test('an incomplete numbered pair is not saved', async () => {

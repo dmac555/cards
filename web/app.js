@@ -29,6 +29,7 @@ const state = {
   pendingTransfer: null,
 };
 const fields = ['sport', 'player', 'year', 'setName', 'cardNumber', 'parallel', 'grade', 'notes', 'relic'];
+const relicTypes = ['Jersey', 'Bat', 'Sweater'];
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -353,10 +354,22 @@ async function loadCards(owner = state.owner) {
   if (changed) renderCards();
 }
 
+function relicValue() {
+  const form = $('card-form').elements;
+  return form.relic.value === 'Other' ? form.relicOther.value.trim() : form.relic.value;
+}
+
+function updateRelicField() {
+  const other = $('card-form').elements.relic.value === 'Other';
+  $('relic-other-field').hidden = !other;
+  $('card-form').elements.relicOther.required = other;
+}
+
 function draftCard() {
   const form = $('card-form').elements;
   return {
     ...Object.fromEntries(fields.map((field) => [field, form[field].value.trim()])),
+    relic: relicValue(),
     serialTotal: form.serialTotal.value.trim(),
     autograph: form.autograph.checked,
     rookie: form.rookie.checked,
@@ -434,6 +447,10 @@ function openCard(card) {
       $('back-photo-preview').hidden = false;
     }
   }
+  const relic = card?.relic || '';
+  $('card-form').elements.relic.value = relicTypes.includes(relic) ? relic : relic ? 'Other' : '';
+  $('card-form').elements.relicOther.value = relic && !relicTypes.includes(relic) ? relic : '';
+  updateRelicField();
   renderModalMarket();
   $('identify').disabled = true;
   const scrollY = window.scrollY;
@@ -572,6 +589,9 @@ $('theme-toggle').addEventListener('click', () => {
   $('theme-toggle').setAttribute('aria-pressed', String(dark));
   $('theme-toggle').setAttribute('title', dark ? 'Switch to light mode' : 'Switch to dark mode');
   $('theme-color').setAttribute('content', dark ? '#111827' : '#ffffff');
+  const icon = `src/icon-${dark ? 'dark' : 'light'}.svg`;
+  $('brand-mark').setAttribute('src', icon);
+  $('favicon').setAttribute('href', icon);
 });
 $('close-dialog').addEventListener('click', () => $('card-dialog').close());
 $('cancel-dialog').addEventListener('click', () => $('card-dialog').close());
@@ -699,6 +719,7 @@ $('card-form').addEventListener('input', (event) => {
   renderModalMarket();
 });
 $('card-form').addEventListener('change', (event) => {
+  if (event.target.name === 'relic') updateRelicField();
   if (event.target.name) renderModalMarket();
 });
 $('modal-market').addEventListener('change', (event) => {
@@ -760,6 +781,10 @@ $('card-form').addEventListener('submit', (event) => {
       : state.editing?.owner || $('card-form').elements.collector.value;
     const card = { ...(state.editing || {}), owner };
     fields.forEach((field) => { card[field] = $('card-form').elements[field].value.trim(); });
+    card.relic = relicValue();
+    if ($('card-form').elements.relic.value === 'Other' && !card.relic) {
+      throw new Error('Specify the relic.');
+    }
     if (!owners.includes(card.owner)) throw new Error('Choose a collector.');
     if (state.transferring && (!state.editing || card.owner === state.editing.owner)) {
       throw new Error('Choose a different collector for the transfer.');

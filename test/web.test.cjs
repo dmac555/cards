@@ -186,17 +186,17 @@ function createPage(getUserMedia, options = {}) {
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const unusedCamera = async () => { throw new Error('not used'); };
 
-test('theme changes keep the light logo and favicon', async () => {
+test('theme changes keep the logo and favicon', async () => {
   const page = createPage(unusedCamera);
   await settle();
-  page.element('brand-mark').src = 'src/icon-light.svg';
-  page.element('favicon').href = 'src/icon-light.svg';
+  page.element('brand-mark').src = 'cc%20icon.png';
+  page.element('favicon').href = 'src/favicon-pack-32.png';
   page.element('theme-toggle').handlers.click();
-  assert.equal(page.element('brand-mark').src, 'src/icon-light.svg');
-  assert.equal(page.element('favicon').href, 'src/icon-light.svg');
+  assert.equal(page.element('brand-mark').src, 'cc%20icon.png');
+  assert.equal(page.element('favicon').href, 'src/favicon-pack-32.png');
   page.element('theme-toggle').handlers.click();
-  assert.equal(page.element('brand-mark').src, 'src/icon-light.svg');
-  assert.equal(page.element('favicon').href, 'src/icon-light.svg');
+  assert.equal(page.element('brand-mark').src, 'cc%20icon.png');
+  assert.equal(page.element('favicon').href, 'src/favicon-pack-32.png');
 });
 
 test('opening and closing either card dialog preserves the page scroll position', async () => {

@@ -1,12 +1,12 @@
 # Card Cabinet
 
-A plain HTML, CSS, and JavaScript site for David, Ezra, and Elijah's baseball and basketball cards. GitHub Pages serves it from `web/`; its publishing workflow generates PNG icons from the SVG artwork.
+A plain HTML, CSS, and JavaScript site for David, Ezra, and Elijah's baseball and basketball cards. GitHub Pages serves it from `web/`; its publishing workflow generates PNG icons from the source image.
 
 ## Important: storage and privacy
 
 Cards, front and back photos, manual values, value history, and favorites require a separately hosted API connected to Supabase. Until shared storage is configured and reachable, the app cannot load or save cards; it does not silently save new cards on the device. Only the last selected collector is remembered in browser storage. Dark mode is the default; changing it lasts for the current page session.
 
-The logo, browser-tab icon, and installed or home-screen icons use the light icon design in both themes. When hosting outside the GitHub Pages workflow, generate the 32, 180, 192, and 512 pixel PNGs from `web/src/icon-light.svg` as shown in `.github/workflows/pages.yml`. Existing home-screen icons may need to be removed and added again to refresh.
+The logo, browser-tab icon, and installed or home-screen icons use `web/cc icon.png` in both themes. When hosting outside the GitHub Pages workflow, generate the 32, 180, 192, and 512 pixel PNGs from that image as shown in `.github/workflows/pages.yml`. Existing home-screen icons may need to be removed and added again to refresh.
 
 Select a card's picture or information to view or edit details or add front and back photos. To transfer an existing card, choose **Transfer** below Notes, select a different collector, and confirm **Transfer card**. Confirming also saves any edits in the form. Both photos appear side by side when available. Sort the collection and pinned cards by newest, manually entered value, or player name; cards without values appear last in either value order. Cards can include a parallel/refractor, numbered pair (both numbers), relic description, and autograph and Rookie checkboxes; entered details appear in the card title. Entering "rookie" in notes checks Rookie automatically; you can also change the checkbox yourself. The Value section totals the selected person's manually entered USD estimates. Its history records changes to the total, including cards added, removed, or transferred. Cards without a value are excluded. This is not live market data or a measure of investment performance. Photos are reduced in size before upload. The app refreshes the collection periodically; if a card has changed elsewhere, an edit or deletion is rejected instead of overwriting it.
 

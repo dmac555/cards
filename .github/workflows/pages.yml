@@ -43,11 +43,11 @@ jobs:
             sudo -A apt-get update
             sudo -A apt-get install -y librsvg2-bin
           fi
-          rsvg-convert --width 32 --height 32 web/src/icon-light.svg -o web/src/favicon-light-32.png
-          rsvg-convert --width 180 --height 180 web/src/icon-light.svg -o web/src/apple-touch-icon-light.png
-          rsvg-convert --width 192 --height 192 web/src/icon-light.svg -o web/src/icon-light-192.png
-          rsvg-convert --width 512 --height 512 web/src/icon-light.svg -o web/src/icon-light-512.png
-          node -e "const fs = require('node:fs'); for (const [file, size] of [['favicon-light-32.png', 32], ['apple-touch-icon-light.png', 180], ['icon-light-192.png', 192], ['icon-light-512.png', 512]]) { const b = fs.readFileSync('web/src/' + file); if (b.readUInt32BE(0) !== 0x89504e47 || b.readUInt32BE(16) !== size || b.readUInt32BE(20) !== size) throw new Error('Invalid icon: ' + file); }"
+          rsvg-convert --width 32 --height 32 web/src/icon-light.svg -o web/src/favicon-light-32-v5.png
+          rsvg-convert --width 180 --height 180 web/src/icon-light.svg -o web/src/apple-touch-icon-light-v5.png
+          rsvg-convert --width 192 --height 192 web/src/icon-light.svg -o web/src/icon-light-192-v5.png
+          rsvg-convert --width 512 --height 512 web/src/icon-light.svg -o web/src/icon-light-512-v5.png
+          node -e "const fs = require('node:fs'); for (const [file, size] of [['favicon-light-32-v5.png', 32], ['apple-touch-icon-light-v5.png', 180], ['icon-light-192-v5.png', 192], ['icon-light-512-v5.png', 512]]) { const b = fs.readFileSync('web/src/' + file); if (b.readUInt32BE(0) !== 0x89504e47 || b.readUInt32BE(16) !== size || b.readUInt32BE(20) !== size) throw new Error('Invalid icon: ' + file); }"
       - run: |
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "create role service_role bypassrls" \

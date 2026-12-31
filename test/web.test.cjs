@@ -189,14 +189,23 @@ const unusedCamera = async () => { throw new Error('not used'); };
 test('theme changes keep the logo and favicon', async () => {
   const page = createPage(unusedCamera);
   await settle();
-  page.element('brand-mark').src = 'src/icon-light.svg';
-  page.element('favicon').href = 'src/icon-light.svg';
+  page.element('brand-mark').src = 'src/icon-light.svg?v=5';
+  page.element('favicon').href = 'src/icon-light.svg?v=5';
   page.element('theme-toggle').handlers.click();
-  assert.equal(page.element('brand-mark').src, 'src/icon-light.svg');
-  assert.equal(page.element('favicon').href, 'src/icon-light.svg');
+  assert.equal(page.element('brand-mark').src, 'src/icon-light.svg?v=5');
+  assert.equal(page.element('favicon').href, 'src/icon-light.svg?v=5');
   page.element('theme-toggle').handlers.click();
-  assert.equal(page.element('brand-mark').src, 'src/icon-light.svg');
-  assert.equal(page.element('favicon').href, 'src/icon-light.svg');
+  assert.equal(page.element('brand-mark').src, 'src/icon-light.svg?v=5');
+  assert.equal(page.element('favicon').href, 'src/icon-light.svg?v=5');
+});
+
+test('icon background matches the dark theme primary button', () => {
+  const icon = fs.readFileSync(new URL('../web/src/icon-light.svg', `file://${__filename}`), 'utf8');
+  const css = fs.readFileSync(new URL('../web/src/styles.css', `file://${__filename}`), 'utf8');
+  const iconColor = icon.match(/<rect width="512" height="512" fill="(#[0-9a-f]{6})"/i);
+  const buttonColor = css.match(/body\.dark \.button-dark\s*\{[^}]*background:\s*(#[0-9a-f]{6})/i);
+  assert.ok(iconColor && buttonColor);
+  assert.equal(iconColor[1].toLowerCase(), buttonColor[1].toLowerCase());
 });
 
 test('opening and closing either card dialog preserves the page scroll position', async () => {

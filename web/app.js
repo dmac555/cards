@@ -589,9 +589,6 @@ $('theme-toggle').addEventListener('click', () => {
   $('theme-toggle').setAttribute('aria-pressed', String(dark));
   $('theme-toggle').setAttribute('title', dark ? 'Switch to light mode' : 'Switch to dark mode');
   $('theme-color').setAttribute('content', dark ? '#111827' : '#ffffff');
-  const icon = `src/icon-${dark ? 'dark' : 'light'}.svg`;
-  $('brand-mark').setAttribute('src', icon);
-  $('favicon').setAttribute('href', icon);
 });
 $('close-dialog').addEventListener('click', () => $('card-dialog').close());
 $('cancel-dialog').addEventListener('click', () => $('card-dialog').close());
